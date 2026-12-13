@@ -1,0 +1,13 @@
+server:
+  address: 127.0.0.1                  # Nginx를 통해서만 접근
+  forward-headers-strategy: framework # HTTPS 여부를 Nginx 헤더로 인식
+spring:
+  datasource:                         # 비밀값은 환경변수로만 주입
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASSWORD}
+mybatis:
+  mapper-locations: classpath:mapper/*.xml
+app:
+  jwt:
+    secret: ${JWT_SECRET}             # openssl rand -base64 32
