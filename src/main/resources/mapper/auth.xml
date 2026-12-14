@@ -3,7 +3,7 @@
 <mapper namespace="auth">
   <select id="findUser" resultType="map">
     SELECT PASSWORD_HASH AS "password", STATUS AS "status",
-           CASE WHEN LOCK_UNTIL > SYSTIMESTAMP THEN 1 ELSE 0 END AS "locked"
+           CASE WHEN LOCK_UNTIL > SYS_EXTRACT_UTC(SYSTIMESTAMP) THEN 1 ELSE 0 END AS "locked"
       FROM SEC_USER WHERE USER_ID = #{id}
   </select>
   <select id="findRoles" resultType="string">
@@ -18,7 +18,7 @@
   <update id="loginFailed">
     UPDATE SEC_USER
        SET FAIL_CNT = CASE WHEN FAIL_CNT >= 4 THEN 0 ELSE FAIL_CNT + 1 END,
-           LOCK_UNTIL = CASE WHEN FAIL_CNT >= 4 THEN SYSTIMESTAMP + INTERVAL '15' MINUTE ELSE LOCK_UNTIL END
+           LOCK_UNTIL = CASE WHEN FAIL_CNT >= 4 THEN SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '15' MINUTE ELSE LOCK_UNTIL END
      WHERE USER_ID = #{id}
   </update>
   <update id="loginSucceeded">UPDATE SEC_USER SET FAIL_CNT = 0, LOCK_UNTIL = NULL WHERE USER_ID = #{id}</update>
@@ -27,11 +27,11 @@
   </select>
   <insert id="insertToken">
     INSERT INTO SEC_REFRESH_TOKEN (TOKEN_HASH, FAMILY_ID, USER_ID, EXPIRES_AT)
-    VALUES (#{hash}, #{familyId}, #{userId}, SYSTIMESTAMP + INTERVAL '14' DAY)
+    VALUES (#{hash}, #{familyId}, #{userId}, SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '14' DAY)
   </insert>
   <update id="useToken">
     UPDATE SEC_REFRESH_TOKEN SET USED_YN = 'Y'
-     WHERE TOKEN_HASH = #{hash} AND USED_YN = 'N' AND EXPIRES_AT > SYSTIMESTAMP
+     WHERE TOKEN_HASH = #{hash} AND USED_YN = 'N' AND EXPIRES_AT > SYS_EXTRACT_UTC(SYSTIMESTAMP)
   </update>
   <delete id="deleteFamily">DELETE FROM SEC_REFRESH_TOKEN WHERE FAMILY_ID = #{id}</delete>
 </mapper>

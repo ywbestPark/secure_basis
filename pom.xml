@@ -4,6 +4,8 @@
   <groupId>com.example</groupId><artifactId>secure-app</artifactId><version>0.1.0</version>
   <properties><java.version>25</java.version></properties> <!-- LTS. import module 문법 사용 -->
   <dependencies>
+<dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
+<dependency><groupId>org.springframework.security</groupId><artifactId>spring-security-test</artifactId><scope>test</scope></dependency>
 <dependency><groupId>com.oracle.database.security</groupId><artifactId>oraclepki</artifactId><scope>runtime</scope></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc</artifactId></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-security</artifactId></dependency>
