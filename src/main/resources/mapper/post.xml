@@ -1,0 +1,48 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="post">
+  <!-- 읽기: 범위에 따라 전체, 부서, 본인 -->
+  <sql id="readScope">/*DS*/
+    <choose>
+      <when test="common.scope.type == 'ALL'">AND 1 = 1</when>
+      <when test="common.scope.type == 'DEPT'">AND t.DEPT_ID = #{common.scope.deptId}</when>
+      <when test="common.scope.type == 'SELF'">AND t.OWNER_ID = #{common.scope.userId}</when>
+      <otherwise>AND 1 = 0</otherwise>
+    </choose>
+  </sql>
+  <!-- 쓰기: 본인 또는 전체 권한만 -->
+  <sql id="writeScope">/*DS*/
+    <choose>
+      <when test="common.scope.type == 'ALL'">AND 1 = 1</when>
+      <otherwise>AND t.OWNER_ID = #{common.scope.userId}</otherwise>
+    </choose>
+  </sql>
+  <select id="list" resultType="com.example.app.board.PostRow">
+    SELECT t.POST_ID AS "postId", t.TITLE AS "title", t.OWNER_ID AS "ownerId",
+           TO_CHAR(t.CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+      FROM BOARD_POST t WHERE t.DEL_YN = 'N'
+      <include refid="readScope"/>
+     ORDER BY t.POST_ID DESC OFFSET #{offset} ROWS FETCH NEXT 20 ROWS ONLY
+  </select>
+  <select id="one" resultType="com.example.app.board.PostRow">
+    SELECT t.POST_ID AS "postId", t.TITLE AS "title", t.CONTENT AS "content", t.OWNER_ID AS "ownerId",
+           TO_CHAR(t.CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+      FROM BOARD_POST t WHERE t.DEL_YN = 'N' AND t.POST_ID = #{postId}
+      <include refid="readScope"/>
+  </select>
+  <insert id="insert" useGeneratedKeys="true" keyProperty="postId" keyColumn="POST_ID">
+    INSERT INTO BOARD_POST (OWNER_ID, DEPT_ID, TITLE, CONTENT)
+    VALUES (#{common.scope.userId}, #{common.scope.deptId,jdbcType=VARCHAR}, #{title}, #{content,jdbcType=CLOB})
+  </insert>
+  <update id="update">
+    UPDATE BOARD_POST t SET TITLE = #{title}, CONTENT = #{content,jdbcType=CLOB},
+           UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+     WHERE t.DEL_YN = 'N' AND t.POST_ID = #{postId}
+     <include refid="writeScope"/>
+  </update>
+  <update id="delete">
+    UPDATE BOARD_POST t SET DEL_YN = 'Y', UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+     WHERE t.DEL_YN = 'N' AND t.POST_ID = #{postId}
+     <include refid="writeScope"/>
+  </update>
+</mapper>

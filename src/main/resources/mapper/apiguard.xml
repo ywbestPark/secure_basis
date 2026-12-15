@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="apiguard">
+  <select id="list" resultType="map">
+    SELECT a.API_ID AS "id", a.HTTP_METHOD AS "method", a.URL_PATTERN AS "pattern", a.ACCESS_TYPE AS "accessType",
+           a.STATUS AS "status", TO_CHAR(a.CHECKED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "checkedAt", a.CHECK_MSG AS "message",
+           (SELECT COUNT(*) FROM SEC_API_QUERY q WHERE q.API_ID = a.API_ID) AS "queryCount"
+      FROM SEC_API a ORDER BY a.API_ID
+  </select>
+  <select id="findApi" resultType="map">
+    SELECT API_ID AS "id", ACCESS_TYPE AS "accessType", STATUS AS "status" FROM SEC_API WHERE API_ID = #{id}
+  </select>
+  <select id="fields" resultType="map">
+    SELECT FIELD_NAME AS "name", SOURCE AS "source", COLUMN_NAME AS "col" FROM SEC_API_FIELD WHERE API_ID = #{id} ORDER BY FIELD_NAME
+  </select>
+  <select id="queries" resultType="map">
+    SELECT STMT_ID AS "stmtId", MODE_TYPE AS "mode", FINGERPRINT AS "fingerprint" FROM SEC_API_QUERY WHERE API_ID = #{id} ORDER BY STMT_ID
+  </select>
+  <select id="stmtIds" resultType="string">SELECT STMT_ID FROM SEC_API_QUERY WHERE API_ID = #{id}</select>
+  <select id="validApis" resultType="long">SELECT API_ID FROM SEC_API WHERE ACCESS_TYPE = 'SCOPED' AND STATUS = 'VALID'</select>
+  <select id="fieldNames" resultType="string">SELECT DISTINCT LOWER(FIELD_NAME) FROM SEC_API_FIELD</select>
+  <update id="saveResult">
+    UPDATE SEC_API SET STATUS = #{status}, CHECKED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP), CHECK_MSG = #{message,jdbcType=VARCHAR}
+     WHERE API_ID = #{id}
+  </update>
+  <update id="saveFingerprint">
+    UPDATE SEC_API_QUERY SET FINGERPRINT = #{fingerprint} WHERE API_ID = #{id} AND STMT_ID = #{stmtId}
+  </update>
+  <update id="markStale">
+    UPDATE SEC_API SET STATUS = 'STALE', CHECK_MSG = #{message} WHERE API_ID = #{id} AND STATUS = 'VALID'
+  </update>
+</mapper>

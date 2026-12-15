@@ -20,6 +20,9 @@ public class ApiAuthorizationManager implements AuthorizationManager<RequestAuth
         }
         var req = ctx.getRequest();
         String path = req.getRequestURI().substring(req.getContextPath().length());
-        return new AuthorizationDecision(permissions.isAllowed(user.getAuthorities(), req.getMethod(), path));
+        Long apiId = permissions.authorize(user.getAuthorities(), req.getMethod(), path, req);
+        if (apiId == null) return new AuthorizationDecision(false);
+        req.setAttribute("api.id", apiId);   // 이후 쿼리 실행 시 "이 API에 등록된 쿼리인지" 확인하는 데 사용
+        return new AuthorizationDecision(true);
     }
 }

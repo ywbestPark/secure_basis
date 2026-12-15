@@ -30,6 +30,7 @@ public class AuditFilter extends OncePerRequestFilter {
             row.put("path", cut(req.getRequestURI(), 200));
             row.put("status", completed ? res.getStatus() : 500);
             row.put("elapsed", System.currentTimeMillis() - start);
+            row.put("note", cut((String) req.getAttribute("audit.note"), 100));
             try {
                 dao.updateNoScope("audit.insert", row);
             } catch (RuntimeException e) {   // 기록 실패가 서비스를 멈추지 않게 하고 에러 로그는 남김

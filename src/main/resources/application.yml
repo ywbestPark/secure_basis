@@ -7,7 +7,7 @@ spring:
     username: ${DB_USER}
     password: ${DB_PASSWORD}
 mybatis:
-  mapper-locations: classpath:mapper/*.xml
+  mapper-locations: classpath*:mapper/*.xml
 app:
   jwt:
     secret: ${JWT_SECRET}             # openssl rand -base64 32

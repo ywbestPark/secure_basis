@@ -2,7 +2,7 @@
 <!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
 <mapper namespace="audit">
   <insert id="insert">
-    INSERT INTO SEC_AUDIT_LOG (USER_ID, CLIENT_IP, HTTP_METHOD, URL_PATH, STATUS, ELAPSED_MS)
-    VALUES (#{userId,jdbcType=VARCHAR}, #{ip}, #{method}, #{path}, #{status}, #{elapsed})
+    INSERT INTO SEC_AUDIT_LOG (USER_ID, CLIENT_IP, HTTP_METHOD, URL_PATH, STATUS, ELAPSED_MS, NOTE)
+    VALUES (#{userId,jdbcType=VARCHAR}, #{ip}, #{method}, #{path}, #{status}, #{elapsed}, #{note,jdbcType=VARCHAR})
   </insert>
 </mapper>

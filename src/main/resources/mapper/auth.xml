@@ -10,11 +10,6 @@
     SELECT r.ROLE_ID FROM SEC_USER_ROLE r JOIN SEC_USER u ON u.USER_ID = r.USER_ID
      WHERE u.USER_ID = #{id} AND u.STATUS = 'ACTIVE'
   </select>
-  <select id="findApis" resultType="string">
-    SELECT a.URL_PATTERN FROM SEC_API a JOIN SEC_ROLE_API ra ON ra.API_ID = a.API_ID
-     WHERE a.HTTP_METHOD = #{method} AND ra.ROLE_ID IN
-     <foreach collection="roles" item="r" open="(" separator="," close=")">#{r}</foreach>
-  </select>
   <update id="loginFailed">
     UPDATE SEC_USER
        SET FAIL_CNT = CASE WHEN FAIL_CNT >= 4 THEN 0 ELSE FAIL_CNT + 1 END,
@@ -34,4 +29,18 @@
      WHERE TOKEN_HASH = #{hash} AND USED_YN = 'N' AND EXPIRES_AT > SYS_EXTRACT_UTC(SYSTIMESTAMP)
   </update>
   <delete id="deleteFamily">DELETE FROM SEC_REFRESH_TOKEN WHERE FAMILY_ID = #{id}</delete>
+  <select id="findScope" resultType="map">
+    SELECT r.DATA_SCOPE AS "type", u.DEPT_ID AS "deptId"
+      FROM SEC_USER u JOIN SEC_USER_ROLE ur ON ur.USER_ID = u.USER_ID
+      JOIN SEC_ROLE r ON r.ROLE_ID = ur.ROLE_ID
+     WHERE u.USER_ID = #{id}
+     ORDER BY CASE r.DATA_SCOPE WHEN 'ALL' THEN 1 WHEN 'DEPT' THEN 2 ELSE 3 END
+     FETCH FIRST 1 ROWS ONLY
+  </select>
+  <select id="findApiMatches" resultType="map">
+    SELECT DISTINCT a.API_ID AS "id", a.URL_PATTERN AS "pattern", a.ACCESS_TYPE AS "accessType", a.STATUS AS "status"
+      FROM SEC_API a JOIN SEC_ROLE_API ra ON ra.API_ID = a.API_ID
+     WHERE a.HTTP_METHOD = #{method} AND ra.ROLE_ID IN
+     <foreach collection="roles" item="r" open="(" separator="," close=")">#{r}</foreach>
+  </select>
 </mapper>

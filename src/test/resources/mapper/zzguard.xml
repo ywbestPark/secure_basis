@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="zzguard">
+  <select id="good" resultType="map">SELECT t.POST_ID FROM BOARD_POST t WHERE t.DEL_YN = 'N' <include refid="post.readScope"/></select>
+  <select id="noOwner" resultType="map">SELECT t.POST_ID FROM BOARD_POST t WHERE t.DEL_YN = 'N' /*DS*/</select>
+  <select id="orBypass" resultType="map">SELECT t.POST_ID FROM BOARD_POST t WHERE t.OWNER_ID = #{common.scope.userId} OR 1 = 1 /*DS*/</select>
+  <select id="wrongBinding" resultType="map">SELECT t.POST_ID FROM BOARD_POST t WHERE t.OWNER_ID = #{title} /*DS*/</select>
+  <select id="noMarker" resultType="map">SELECT t.POST_ID FROM BOARD_POST t WHERE t.OWNER_ID = #{common.scope.userId}</select>
+</mapper>
