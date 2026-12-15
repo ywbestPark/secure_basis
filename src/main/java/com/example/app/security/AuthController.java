@@ -30,7 +30,9 @@ public class AuthController {
     public Map<String, String> me(Authentication auth) { return Map.of("userId", auth.getName()); }
 
     @PostMapping("/auth/login")
-    public ResponseEntity<Void> login(@Valid @RequestBody Login body) {
+    public ResponseEntity<Void> login(@Valid @RequestBody Login body,
+                                      jakarta.servlet.http.HttpServletRequest request) {
+        request.setAttribute(AuditFilter.USER, body.userId());   // 실패한 시도의 ID도 기록
         try {
             manager.authenticate(UsernamePasswordAuthenticationToken.unauthenticated(body.userId(), body.password()));
         } catch (BadCredentialsException e) {

@@ -26,6 +26,7 @@ public class JwtCookieFilter extends OncePerRequestFilter {
                     var context = SecurityContextHolder.createEmptyContext();
                     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(userId, null, roles));
                     SecurityContextHolder.setContext(context);
+                    req.setAttribute(AuditFilter.USER, userId);
                 }
             } catch (JwtException | IllegalArgumentException e) {
                 SecurityContextHolder.clearContext(); // 위조·만료는 미인증

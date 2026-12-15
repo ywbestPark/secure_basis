@@ -18,7 +18,8 @@ import org.springframework.security.web.authentication.*;
 public class SecurityConfig {
     @Bean
     SecurityFilterChain chain(HttpSecurity http, ApiAuthorizationManager apiAuth,
-                              JwtService jwt, AccountService accounts) throws Exception {
+                              JwtService jwt, AccountService accounts,
+                              com.example.app.data.CommonDao dao) throws Exception {
         http.csrf(csrf -> csrf.spa())  // 쿠키 인증이므로 CSRF 방어 필수
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
@@ -28,6 +29,7 @@ public class SecurityConfig {
                 .requestMatchers("/api/**").access(apiAuth)
                 .anyRequest().denyAll())
             .addFilterBefore(new JwtCookieFilter(jwt, accounts), UsernamePasswordAuthenticationFilter.class);
+        http.addFilterBefore(new AuditFilter(dao), org.springframework.security.web.csrf.CsrfFilter.class);
         return http.build();
     }
     @Bean
