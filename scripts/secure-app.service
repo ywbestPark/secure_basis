@@ -1,0 +1,25 @@
+[Unit]
+Description=secure-app (Spring Boot)
+# DB가 외부에 있으므로 네트워크가 준비된 뒤 시작
+Wants=network-online.target
+After=network-online.target
+# 10분 안에 5번 실패하면 재시도를 멈춤: 잘못된 비밀번호 반복으로 DB 계정이 잠기는 것을 줄임
+StartLimitIntervalSec=600
+StartLimitBurst=5
+
+[Service]
+# root가 아닌 기존 계정으로 실행
+User=opc
+WorkingDirectory=/home/opc/git/secure_basis
+# env 파일에 export가 있어 EnvironmentFile로는 못 읽으므로 bash로 읽음
+# exec: bash 대신 java가 서비스의 주 프로세스가 되어 종료 신호를 직접 받음
+ExecStart=/bin/bash -c 'source /home/opc/.secure-app.env && exec /usr/lib/jvm/jdk-25.0.5.1-oracle-x64/bin/java -jar target/secure-app-0.1.0.jar'
+# 비정상 종료 때만 10초 뒤 다시 시작 (stop 명령으로 끄면 그대로 꺼짐)
+Restart=on-failure
+RestartSec=10
+# Java는 정상 종료 신호에 143을 돌려주므로 성공으로 간주
+SuccessExitStatus=143
+
+[Install]
+# 부팅 때 자동 실행
+WantedBy=multi-user.target
