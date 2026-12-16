@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="apiadmin">
+  <!-- 화면 선택 목록: 사용 중인 업무 쿼리만 -->
+  <select id="statements" resultType="map">
+    SELECT STMT_ID AS "id", SQL_TYPE AS "type" FROM SEC_STMT
+     WHERE USE_YN = 'Y' AND INTERNAL_YN = 'N' ORDER BY STMT_ID
+  </select>
+  <select id="stmtType" resultType="string">
+    SELECT SQL_TYPE FROM SEC_STMT WHERE STMT_ID = #{id} AND USE_YN = 'Y' AND INTERNAL_YN = 'N'
+  </select>
+  <select id="codes" resultType="map">
+    SELECT GRP_ID AS "group", CODE AS "code", CODE_NM AS "name", ATTR1 AS "attr1", ATTR2 AS "attr2"
+      FROM COM_CODE WHERE USE_YN = 'Y' ORDER BY GRP_ID, SORT_NO
+  </select>
+  <select id="roles" resultType="string">SELECT ROLE_ID FROM SEC_ROLE ORDER BY ROLE_ID</select>
+  <select id="find" resultType="map">
+    SELECT API_ID AS "id", HTTP_METHOD AS "method", URL_PATTERN AS "pattern", ACCESS_TYPE AS "accessType"
+      FROM SEC_API WHERE API_ID = #{id}
+  </select>
+  <select id="apiStmts" resultType="string">SELECT STMT_ID FROM SEC_API_QUERY WHERE API_ID = #{id} ORDER BY STMT_ID</select>
+  <select id="apiRoles" resultType="string">SELECT ROLE_ID FROM SEC_ROLE_API WHERE API_ID = #{id} ORDER BY ROLE_ID</select>
+  <select id="duplicate" resultType="int">
+    SELECT COUNT(*) FROM SEC_API WHERE HTTP_METHOD = #{method} AND URL_PATTERN = #{pattern} AND API_ID != #{id}
+  </select>
+  <!-- 900번대는 테스트용이라 제외. 동시에 같은 번호를 잡으면 PK가 막음 -->
+  <select id="nextId" resultType="long">SELECT NVL(MAX(API_ID), 0) + 1 FROM SEC_API WHERE API_ID &lt; 900</select>
+  <insert id="insertApi">
+    INSERT INTO SEC_API (API_ID, HTTP_METHOD, URL_PATTERN, ACCESS_TYPE) VALUES (#{id}, #{method}, #{pattern}, #{accessType})
+  </insert>
+  <!-- 수정하면 이전 점검 결과는 무효 -->
+  <update id="updateApi">
+    UPDATE SEC_API SET HTTP_METHOD = #{method}, URL_PATTERN = #{pattern}, ACCESS_TYPE = #{accessType},
+           STATUS = 'UNCHECKED', CHECKED_AT = NULL, CHECK_MSG = NULL
+     WHERE API_ID = #{id}
+  </update>
+  <delete id="deleteFields">DELETE FROM SEC_API_FIELD WHERE API_ID = #{id}</delete>
+  <delete id="deleteQueries">DELETE FROM SEC_API_QUERY WHERE API_ID = #{id}</delete>
+  <delete id="deleteRoles">DELETE FROM SEC_ROLE_API WHERE API_ID = #{id}</delete>
+  <insert id="insertField">
+    INSERT INTO SEC_API_FIELD (API_ID, FIELD_NAME, SOURCE, COLUMN_NAME) VALUES (#{id}, #{name}, #{source}, #{col})
+  </insert>
+  <insert id="insertQuery">
+    INSERT INTO SEC_API_QUERY (API_ID, STMT_ID, MODE_TYPE) VALUES (#{id}, #{stmtId}, #{mode})
+  </insert>
+  <insert id="insertRole">INSERT INTO SEC_ROLE_API (ROLE_ID, API_ID) VALUES (#{role}, #{id})</insert>
+</mapper>
