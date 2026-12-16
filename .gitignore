@@ -5,3 +5,5 @@ target/
 *.pem
 Wallet*/
 Wallet*.zip
+dist/
+.dist-hash

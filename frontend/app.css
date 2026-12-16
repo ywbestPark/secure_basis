@@ -1,0 +1,34 @@
+:root { color-scheme: light dark; }
+body { margin: 0 auto; max-width: 720px; font-family: sans-serif; line-height: 1.6;
+  padding: calc(12px + env(safe-area-inset-top)) 16px calc(24px + env(safe-area-inset-bottom)); }
+input, textarea, button { font-size: 16px; padding: 10px; box-sizing: border-box; } /* 16px: 아이폰 자동 확대 방지 */
+input, textarea { width: 100%; margin-bottom: 8px; }
+textarea { height: 55vh; }
+button { margin-right: 8px; }
+nav { display: flex; justify-content: space-between; margin-bottom: 12px; }
+.item { display: block; padding: 12px 0; border-bottom: 1px solid #8885; text-decoration: none; }
+.md pre { overflow-x: auto; padding: 10px; background: #8882; }
+.md table { display: block; overflow-x: auto; border-collapse: collapse; }
+.md th, .md td { border: 1px solid #8886; padding: 4px 8px; }
+.error { color: #d33; }
+/* API-VIEW: API 관리 화면 (설치 스크립트가 이 표시로 중복 추가를 막음) */
+/* CSP에 style-src가 없어 인라인 style 속성은 막힘 → 모든 모양을 클래스로 지정 */
+/* 테두리/배경은 반투명 색을 써서 밝은 배경과 어두운 배경 모두에서 보이게 함 */
+.summary { margin: 4px 0 12px; font-size: 14px; }
+.api-item { border: 1px solid #8886; border-radius: 6px; padding: 10px 12px; margin: 0 0 10px; }
+.api-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.api-path { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; word-break: break-all; }
+.api-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.api-msg { margin: 6px 0 0; font-size: 13px; color: #b3261e; word-break: break-all; }
+.api-btn { margin-top: 8px; }
+.api-btn:disabled, nav button:disabled { opacity: .5; }
+/* 글자색은 흰색 고정, 배경은 충분히 진한 색 → 대비 확보. 상태는 글자로도 표시되어 색에만 의존하지 않음 */
+.badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; color: #fff; background: #5f6368; }
+.m-GET { background: #1a73e8; }
+.m-POST { background: #1e7e34; }
+.m-PUT { background: #b26a00; }
+.m-DELETE { background: #b3261e; }
+.st-VALID { background: #1e7e34; }
+.st-INVALID { background: #b3261e; }
+.st-STALE { background: #b26a00; }
+.st-UNCHECKED { background: #5f6368; }
