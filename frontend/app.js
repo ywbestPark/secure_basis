@@ -4,7 +4,8 @@ const { createApp, h, reactive } = Vue;
 // filter: API 목록의 상태 필터('' = 전체), theme: 화면 모드(auto/light/dark)
 const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '', form: {},
   apis: [], checking: 0, filter: '', theme: 'auto',
-  options: null, notice: '', saving: false });   // options: API 등록 화면의 선택 목록
+  options: null, notice: '', saving: false,
+  events: [], rules: [], ruleNotice: '', savingRule: '' });   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
 
 // ---- 화면 모드(다크 모드) ----
 const THEMES = { auto: '자동', light: '라이트', dark: '다크' };
@@ -47,7 +48,7 @@ async function api(method, url, body) {
     try { const data = await res.json(); if (res.status === 400 && data.message) message = data.message; } catch (e) { /* 본문 없음 */ }
     throw new Error(message);
   }
-  return res.status === 204 ? null : res.json();
+  const text = await res.text(); return text ? JSON.parse(text) : null;
 }
 const run = fn => async () => {
   s.error = '';
@@ -58,6 +59,7 @@ const run = fn => async () => {
 const route = run(async () => {
   const [name, id] = location.hash.slice(1).split('-');
   if (name !== 'apis') s.notice = '';
+  s.ruleNotice = '';
   if (name === 'apinew' || name === 'apiedit') {
     s.options = await api('GET', '/api/admin/apis/options');
     const a = name === 'apiedit' ? await api('GET', '/api/admin/apis/' + Number(id)) : null;
@@ -70,6 +72,8 @@ const route = run(async () => {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
     s.apis = await api('GET', '/api/admin/apis'); s.view = 'apis';
   }
+  else if (name === 'security') { s.events = await api('GET', '/api/admin/security/events'); s.view = 'security'; }
+  else if (name === 'rules') { s.rules = await api('GET', '/api/admin/security/rules'); s.view = 'rules'; }
   else if (name === 'settings') { s.view = 'settings'; }   // 서버 호출이 없는 화면
   else if (name === 'edit' || name === 'post') {
     s.post = await api('GET', '/api/posts/' + Number(id));
@@ -207,7 +211,45 @@ const apiForm = () => {
     h('section', { class: 'card' }, [h('h2', '허용 역할'), ...s.options.roles.map(r => pick('roles', r, r))])];
 };
 
+// ---- 보안: 탐지 목록, 기준 조회·수정 ----
+const secTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '보안 메뉴' },
+  [['security', '탐지 목록'], ['rules', '기준']].map(([key, label]) =>
+    h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.view === key), onClick: () => go('#' + key) }, label)));
+const eventItem = e => h('section', { class: 'card' }, [
+  h('h2', e.name + ' · ' + e.count + '회 (기준 ' + e.threshold + '회)'),
+  h('p', { class: 'ip' }, e.ip + (e.userId ? ' · ' + e.userId : '')),
+  h('p', { class: 'ip' }, e.path),
+  h('p', { class: 'muted' }, kst(e.lastAt))]);
+const saveRule = r => run(async () => {
+  if (s.savingRule) return;
+  const windowMin = Number(r.windowMin), threshold = Number(r.threshold);
+  // 빈 칸이나 소수는 보내기 전에 막음 (범위는 서버에서도 다시 확인)
+  if (!Number.isInteger(windowMin) || windowMin < 1 || windowMin > 1440) throw new Error('시간은 1~1440분의 정수입니다');
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > 100000) throw new Error('횟수는 1~100000의 정수입니다');
+  s.savingRule = r.id; s.ruleNotice = '';
+  try {
+    await api('PUT', '/api/admin/security/rules/' + r.id, { windowMin: windowMin, threshold: threshold, use: r.useYn === 'Y' });
+    s.rules = await api('GET', '/api/admin/security/rules');
+    s.ruleNotice = r.name + ' 기준을 저장했습니다';
+  } finally { s.savingRule = ''; }
+})();
+const numberField = (r, key, label) => h('label', { class: 'num' }, [label,
+  h('input', { type: 'number', inputmode: 'numeric', min: 1, value: r[key], onInput: e => { r[key] = e.target.value; } })]);
+const ruleItem = r => h('section', { class: 'card', key: r.id }, [
+  h('h2', r.name),
+  numberField(r, 'windowMin', '시간(분)'),
+  numberField(r, 'threshold', '횟수'),
+  h('button', { type: 'button', class: 'pick', 'aria-pressed': String(r.useYn === 'Y'),
+    onClick: () => { r.useYn = r.useYn === 'Y' ? 'N' : 'Y'; } }, r.useYn === 'Y' ? '✓ 사용 중' : '사용 안 함'),
+  h('p', { class: 'muted' }, r.updatedAt ? '마지막 수정 ' + kst(r.updatedAt) + ' · ' + r.updatedBy : '처음 설정 그대로'),
+  button(s.savingRule === r.id ? '저장 중' : '저장', () => saveRule(r), { class: 'primary block', disabled: !!s.savingRule })]);
+
 const views = {
+  security: () => [secTabs(), ...s.events.map(eventItem),
+    s.events.length ? null : h('p', { class: 'empty' }, '탐지된 기록이 없습니다.')],
+  rules: () => [secTabs(), s.ruleNotice ? h('p', { class: 'notice', role: 'status' }, s.ruleNotice) : null,
+    h('p', { class: 'muted' }, 'IP별로 최근 시간 안의 횟수가 기준에 닿으면 기록합니다. 차단은 하지 않습니다.'),
+    ...s.rules.map(ruleItem)],
   loading: () => [h('div', { class: 'loading', role: 'status' }, [h('span', { class: 'spinner', 'aria-hidden': 'true' }), '불러오는 중'])],
   error: () => [button('다시 시도', route, { class: 'primary block' })],
   login: () => [h('section', { class: 'auth' }, [
@@ -244,9 +286,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정' };
-const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' ? 'list' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정', security: '보안', rules: '보안' };
+const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
+const tabOf = v => (v === 'read' ? 'list' : v === 'rules' ? 'security' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {
@@ -258,6 +300,8 @@ const header = () => {
   } else if (v === 'apiform') {
     left = button('취소', () => go('#apis'), { class: 'ghost' });
     right = [button(s.saving ? '저장 중' : '저장', saveApi, { class: 'primary', disabled: s.saving })];
+  } else if (v === 'security' || v === 'rules') {
+    right = [button('새로고침', () => go('#' + v))];
   } else if (v === 'apis') {
     right = [button('새로고침', () => go('#apis'), { disabled: !!s.checking }),
       button(s.checking ? '점검 중' : '전체 점검', checkAll, { class: 'primary', disabled: !!s.checking })];

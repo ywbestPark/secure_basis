@@ -135,6 +135,9 @@ input, textarea {
 .api-path { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; word-break: break-all; }
 .api-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .api-msg { margin: 6px 0 0; font-size: 13px; color: var(--danger); word-break: break-all; }
+.sec-seg { margin: 0 0 12px; }
+.ip { margin: 0 0 4px; word-break: break-all; }
+.num { display: block; margin: 0 0 12px; }
 .api-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 .pick { display: block; width: 100%; margin: 0 0 8px; text-align: left; word-break: break-all; }
 .pick[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); font-weight: 700; }
