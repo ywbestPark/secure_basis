@@ -1,4 +1,50 @@
 'use strict';
+/* common-loading: 모든 서버 요청(fetch)에 로딩바를 공통 적용. 화면별 코드는 고칠 필요 없음 */
+(function () {
+  var hide = null;          // 막대를 지우는 예약
+  var MAX_WAIT = 30000;    // 응답이 없어도 30초 뒤에는 화면 잠금을 풀어 줌
+  var realFetch = window.fetch.bind(window);
+  var total = 0, writes = 0, timer = null, bar = null, block = null;
+
+  function layer(name) {
+    var el = document.createElement('div');
+    el.className = name;               // CSP 때문에 인라인 style 대신 클래스 사용
+    document.body.appendChild(el);     // body 직속: Vue가 화면을 다시 그려도 유지
+    return el;
+  }
+  function paint() {
+    if (!bar) { bar = layer('load-bar'); block = layer('load-block'); }
+    // 저장·수정·삭제 중에는 즉시 터치를 막아 두 번 등록되는 것을 방지
+    block.classList.toggle('on', writes > 0);
+    if (total === 0) {
+      clearTimeout(timer); timer = null;
+      clearTimeout(hide); hide = setTimeout(function () { bar.classList.remove('on'); }, 600);  // 0.6초 뒤 지움
+    } else if (!timer) {
+      clearTimeout(hide); bar.classList.add('on');   // 요청 즉시 표시
+    }
+  }
+  window.fetch = function (input, init) {
+    var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+    var write = method !== 'GET' && method !== 'HEAD';
+    var finished = false;
+    total += 1; if (write) { writes += 1; }
+    paint();
+    var guard = setTimeout(done, MAX_WAIT);
+    function done() {
+      if (finished) { return; }        // 한 요청은 한 번만 차감
+      finished = true; clearTimeout(guard);
+      total -= 1; if (write) { writes -= 1; }
+      paint();
+    }
+    // 성공·실패 모두 로딩을 끄고 결과는 그대로 전달
+    return realFetch(input, init).then(
+      function (res) { done(); return res; },
+      function (err) { done(); throw err; }
+    );
+  };
+})();
+
+'use strict';
 const { createApp, h, reactive } = Vue;
 // apis: API 관리 목록, checking: 점검 중인 API 번호(0이면 없음, 중복 클릭 방지)
 // filter: API 목록의 상태 필터('' = 전체), theme: 화면 모드(auto/light/dark)
