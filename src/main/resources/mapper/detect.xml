@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="detect">
+  <select id="rules" resultType="map">
+    SELECT r.RULE_ID AS "id", c.CODE_NM AS "name", r.WINDOW_MIN AS "windowMin", r.THRESHOLD AS "threshold",
+           r.USE_YN AS "useYn", TO_CHAR(r.UPDATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "updatedAt", r.UPDATED_BY AS "updatedBy"
+      FROM SEC_DETECT_RULE r JOIN COM_CODE c ON c.GRP_ID = 'DETECT_RULE' AND c.CODE = r.RULE_ID
+     ORDER BY c.SORT_NO
+  </select>
+  <update id="saveRule">
+    UPDATE SEC_DETECT_RULE SET WINDOW_MIN = #{windowMin}, THRESHOLD = #{threshold}, USE_YN = #{useYn},
+           UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP), UPDATED_BY = #{user}
+     WHERE RULE_ID = #{id}
+  </update>
+  <!-- 최근 N분을 IP별로 집계. 서버 자신(테스트·점검)은 제외 -->
+  <select id="hits" resultType="map">
+    SELECT a.CLIENT_IP AS "ip", COUNT(*) AS "cnt", MAX(a.USER_ID) AS "userId", MAX(a.URL_PATH) AS "path",
+           TO_CHAR(MIN(a.CREATED_AT), 'YYYY-MM-DD HH24:MI:SS.FF6') AS "firstAt",
+           TO_CHAR(MAX(a.CREATED_AT), 'YYYY-MM-DD HH24:MI:SS.FF6') AS "lastAt"
+      FROM SEC_AUDIT_LOG a
+     WHERE a.CREATED_AT &gt; SYS_EXTRACT_UTC(SYSTIMESTAMP) - NUMTODSINTERVAL(#{windowMin}, 'MINUTE')
+       AND a.CLIENT_IP NOT IN ('127.0.0.1', '0:0:0:0:0:0:0:1')
+    <choose>
+      <when test="id == 'FLOOD'"></when>
+      <when test="id == 'LOGIN_FAIL'">
+        AND a.URL_PATH = '/api/auth/login' AND a.STATUS IN (401, 403)
+      </when>
+      <!-- 로그인 만료로 정상 사용자에게도 생기는 주소는 제외 -->
+      <when test="id == 'PROBE'">
+        AND a.STATUS IN (401, 403, 404) AND a.URL_PATH NOT IN ('/api/me', '/api/auth/refresh', '/api/auth/login')
+      </when>
+      <!-- 등록된 주소 모양({id}는 아무 값)과 하나도 맞지 않는 실패 요청 -->
+      <when test="id == 'UNKNOWN_URL'">
+        AND a.STATUS &gt;= 400 AND a.URL_PATH NOT LIKE '/api/auth/%'
+        AND NOT EXISTS (SELECT 1 FROM SEC_API p
+             WHERE REGEXP_LIKE(a.URL_PATH, '^' || REGEXP_REPLACE(p.URL_PATTERN, '\{[^}]+\}', '[^/]+') || '$'))
+      </when>
+      <when test="id == 'TAMPER'">
+        AND a.NOTE LIKE '%TAMPER:%'
+      </when>
+      <otherwise>AND 1 = 0</otherwise>
+    </choose>
+     GROUP BY a.CLIENT_IP
+    HAVING COUNT(*) &gt;= #{threshold}
+  </select>
+  <!-- 이전 탐지와 시간이 겹치면 같은 사건: 새 줄을 만들지 않고 갱신 -->
+  <update id="extendEvent">
+    UPDATE SEC_DETECT_EVENT SET HIT_CNT = GREATEST(HIT_CNT, #{cnt}),
+           LAST_AT = TO_TIMESTAMP(#{lastAt}, 'YYYY-MM-DD HH24:MI:SS.FF6')
+     WHERE RULE_ID = #{id} AND CLIENT_IP = #{ip}
+       AND LAST_AT &gt;= TO_TIMESTAMP(#{firstAt}, 'YYYY-MM-DD HH24:MI:SS.FF6')
+  </update>
+  <insert id="addEvent">
+    INSERT INTO SEC_DETECT_EVENT (RULE_ID, CLIENT_IP, HIT_CNT, THRESHOLD, USER_ID, SAMPLE_PATH, FIRST_AT, LAST_AT)
+    VALUES (#{id}, #{ip}, #{cnt}, #{threshold}, #{userId,jdbcType=VARCHAR}, #{path},
+            TO_TIMESTAMP(#{firstAt}, 'YYYY-MM-DD HH24:MI:SS.FF6'), TO_TIMESTAMP(#{lastAt}, 'YYYY-MM-DD HH24:MI:SS.FF6'))
+  </insert>
+  <select id="events" resultType="map">
+    SELECT e.EVENT_ID AS "eventId", c.CODE_NM AS "name", e.CLIENT_IP AS "ip", e.HIT_CNT AS "count",
+           e.THRESHOLD AS "threshold", e.USER_ID AS "userId", e.SAMPLE_PATH AS "path",
+           TO_CHAR(e.LAST_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "lastAt"
+      FROM SEC_DETECT_EVENT e JOIN COM_CODE c ON c.GRP_ID = 'DETECT_RULE' AND c.CODE = e.RULE_ID
+     ORDER BY e.LAST_AT DESC FETCH FIRST 100 ROWS ONLY
+  </select>
+</mapper>

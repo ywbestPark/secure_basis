@@ -14,7 +14,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 @Component
 public class StmtCatalogSync implements ApplicationRunner {
     // 업무 화면에서 고르면 안 되는 내부용 namespace
-    private static final Set<String> INTERNAL = Set.of("auth", "audit", "apiguard", "stmt", "apiadmin");
+    private static final Set<String> INTERNAL = Set.of("auth", "audit", "apiguard", "stmt", "apiadmin", "detect");
     private final CommonDao dao;
     private final SqlSessionTemplate sql;
     private final TransactionTemplate tx;
