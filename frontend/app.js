@@ -3,7 +3,8 @@ const { createApp, h, reactive } = Vue;
 // apis: API 관리 목록, checking: 점검 중인 API 번호(0이면 없음, 중복 클릭 방지)
 // filter: API 목록의 상태 필터('' = 전체), theme: 화면 모드(auto/light/dark)
 const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '', form: {},
-  apis: [], checking: 0, filter: '', theme: 'auto' });
+  apis: [], checking: 0, filter: '', theme: 'auto',
+  options: null, notice: '', saving: false });   // options: API 등록 화면의 선택 목록
 
 // ---- 화면 모드(다크 모드) ----
 const THEMES = { auto: '자동', light: '라이트', dark: '다크' };
@@ -40,7 +41,12 @@ async function api(method, url, body) {
     if ((await refreshing).ok) res = await raw(method, url, body);
   }
   if (res.status === 401) { s.view = 'login'; throw new Error(''); }
-  if (!res.ok) throw new Error('요청 실패 (' + res.status + ')');
+  if (!res.ok) {
+    let message = '요청 실패 (' + res.status + ')';
+    // 400이면 서버가 알려 주는 거절 사유를 그대로 보여 줌
+    try { const data = await res.json(); if (res.status === 400 && data.message) message = data.message; } catch (e) { /* 본문 없음 */ }
+    throw new Error(message);
+  }
   return res.status === 204 ? null : res.json();
 }
 const run = fn => async () => {
@@ -51,7 +57,15 @@ const run = fn => async () => {
 // ---- 화면 전환: 주소의 # 값을 사용해 휴대폰 뒤로 가기 지원 ----
 const route = run(async () => {
   const [name, id] = location.hash.slice(1).split('-');
-  if (name === 'new') { s.form = { title: '', content: '' }; s.view = 'edit'; }
+  if (name !== 'apis') s.notice = '';
+  if (name === 'apinew' || name === 'apiedit') {
+    s.options = await api('GET', '/api/admin/apis/options');
+    const a = name === 'apiedit' ? await api('GET', '/api/admin/apis/' + Number(id)) : null;
+    s.form = a ? { id: a.id, method: a.method, pattern: a.pattern, accessType: a.accessType, stmtIds: a.stmtIds.slice(), roles: a.roles.slice() }
+      : { method: 'GET', pattern: '/api/', accessType: 'SCOPED', stmtIds: [], roles: [] };
+    s.view = 'apiform';
+  }
+  else if (name === 'new') { s.form = { title: '', content: '' }; s.view = 'edit'; }
   else if (name === 'apis') {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
     s.apis = await api('GET', '/api/admin/apis'); s.view = 'apis';
@@ -115,6 +129,23 @@ const checkAll = run(async () => {
   } finally { s.checking = 0; }
 });
 
+// ---- API 관리: 등록·수정 ----
+// 관리·인증 API는 서버가 수정을 거절하므로 버튼도 숨김
+const editable = a => !/^\/api\/(admin|auth)(\/|$)/.test(a.pattern);
+const saveApi = run(async () => {
+  if (s.saving) return;   // 두 번 눌러 중복 등록되는 것을 막음
+  const f = s.form;
+  if (f.id && !confirm('저장하면 다시 점검합니다. 실패하면 이 API는 차단됩니다. 저장할까요?')) return;
+  s.saving = true;
+  try {
+    const body = { method: f.method, pattern: f.pattern.trim(), accessType: f.accessType, stmtIds: f.stmtIds, roles: f.roles };
+    const r = f.id ? await api('PUT', '/api/admin/apis/' + f.id, body) : await api('POST', '/api/admin/apis', body);
+    s.notice = 'API ' + r.id + ' 저장됨 · 점검 결과: ' + (STATUS_TEXT[r.status] || r.status);
+    s.filter = '';
+    go('#apis');
+  } finally { s.saving = false; }
+});
+
 // ---- 화면 조각 ----
 // 버튼은 항상 type=button (나중에 form 안에 들어가도 의도치 않게 제출되지 않도록)
 const button = (label, onClick, attrs) => h('button', { type: 'button', onClick, ...attrs }, label);
@@ -143,9 +174,38 @@ const apiItem = a => h('div', { class: 'api-item' }, [
       + (a.checkedAt ? kst(a.checkedAt) : '점검 기록 없음'))]),
   // 문제 사유는 서버가 '; '로 이어 저장하므로 한 줄씩 나눠 보여줌
   ...(a.message ? String(a.message).split('; ').map(m => h('p', { class: 'api-msg' }, m)) : []),
-  checkable(a) ? button(s.checking === a.id ? '점검 중' : '점검', () => check(a.id),
-    { disabled: !!s.checking, class: 'api-btn' }) : null
+  h('div', { class: 'api-actions' }, [
+    checkable(a) ? button(s.checking === a.id ? '점검 중' : '점검', () => check(a.id), { disabled: !!s.checking }) : null,
+    editable(a) ? button('수정', () => go('#apiedit-' + a.id), { disabled: !!s.checking }) : null])
 ]);
+
+const codesOf = group => s.options.codes.filter(c => c.group === group);
+// 하나만 고르는 버튼 묶음
+const choose = (key, group) => h('div', { class: 'seg', role: 'group' }, codesOf(group).map(c =>
+  h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.form[key] === c.code),
+    onClick: () => { s.form[key] = c.code; } }, key === 'method' ? c.code : c.name)));
+// 여러 개 고르는 목록: 누르면 선택, 다시 누르면 해제
+const pick = (key, value, label) => {
+  const on = s.form[key].includes(value);
+  return h('button', { type: 'button', class: 'pick', 'aria-pressed': String(on),
+    onClick: () => { s.form[key] = on ? s.form[key].filter(v => v !== value) : s.form[key].concat(value); } },
+    (on ? '✓ ' : '') + label);
+};
+const apiForm = () => {
+  const known = s.options.statements;
+  // 저장돼 있지만 지금은 목록에 없는 쿼리도 보여 줘야 해제할 수 있음
+  const gone = s.form.stmtIds.filter(id => !known.some(q => q.id === id));
+  return [
+    h('section', { class: 'card' }, [h('h2', '호출 방식'), choose('method', 'HTTP_METHOD')]),
+    h('section', { class: 'card' }, [h('h2', '주소'),
+      field('input', 'pattern', { placeholder: '/api/items/{id}', 'aria-label': '주소', maxlength: 200, autocapitalize: 'none', autocorrect: 'off' })]),
+    h('section', { class: 'card' }, [h('h2', '접근 유형'), choose('accessType', 'ACCESS_TYPE')]),
+    s.form.accessType === 'SCOPED' ? h('section', { class: 'card' }, [h('h2', '쿼리문'),
+      ...known.map(q => pick('stmtIds', q.id, q.id + ' (' + q.type + ')')),
+      ...gone.map(id => pick('stmtIds', id, id + ' (사용 불가)')),
+      h('p', { class: 'muted' }, '필수 필드(자동 적용): ' + codesOf('REQ_FIELD').map(c => c.name + ' ' + c.attr2).join(', '))]) : null,
+    h('section', { class: 'card' }, [h('h2', '허용 역할'), ...s.options.roles.map(r => pick('roles', r, r))])];
+};
 
 const views = {
   loading: () => [h('div', { class: 'loading', role: 'status' }, [h('span', { class: 'spinner', 'aria-hidden': 'true' }), '불러오는 중'])],
@@ -169,9 +229,10 @@ const views = {
   edit: () => [
     field('input', 'title', { placeholder: '제목', 'aria-label': '제목', maxlength: 200, class: 'title-input' }),
     field('textarea', 'content', { placeholder: '마크다운으로 작성', 'aria-label': '내용', maxlength: 100000, class: 'body-input' })],
+  apiform: () => apiForm(),
   apis: () => {
     const shown = s.filter ? s.apis.filter(a => a.status === s.filter) : s.apis;
-    return [filterChips(), ...shown.map(apiItem),
+    return [s.notice ? h('p', { class: 'notice', role: 'status' }, s.notice) : null, filterChips(), ...shown.map(apiItem),
       shown.length ? null : h('p', { class: 'empty' }, s.apis.length ? '해당 상태의 API가 없습니다.' : '등록된 API가 없습니다.')];
   },
   settings: () => [
@@ -194,11 +255,15 @@ const header = () => {
   } else if (v === 'edit') {
     left = button('취소', () => history.back(), { class: 'ghost' });
     right = [button('저장', save, { class: 'primary' })];
+  } else if (v === 'apiform') {
+    left = button('취소', () => go('#apis'), { class: 'ghost' });
+    right = [button(s.saving ? '저장 중' : '저장', saveApi, { class: 'primary', disabled: s.saving })];
   } else if (v === 'apis') {
     right = [button('새로고침', () => go('#apis'), { disabled: !!s.checking }),
       button(s.checking ? '점검 중' : '전체 점검', checkAll, { class: 'primary', disabled: !!s.checking })];
   }
-  const title = v === 'edit' ? (s.form.id ? '글 수정' : '새 글') : TITLES[v];
+  const title = v === 'edit' ? (s.form.id ? '글 수정' : '새 글')
+    : v === 'apiform' ? (s.form.id ? 'API 수정' : 'API 등록') : TITLES[v];
   return h('header', { class: 'bar' }, [left, h('h1', { class: 'bar-title' }, title), h('div', { class: 'bar-actions' }, right)]);
 };
 const tabbar = () => h('nav', { class: 'tabs', 'aria-label': '주 메뉴' }, TABS.map(([key, label, hash]) =>
@@ -209,11 +274,12 @@ createApp({ render: () => {
   const err = s.error ? h('p', { class: 'error', role: 'alert' }, s.error) : null;
   const body = views[s.view]();
   if (BARE.includes(s.view)) return h('main', { class: 'bare' }, [err, ...body]);
-  const editing = s.view === 'edit';   // 글을 쓰는 중에는 탭과 새 글 버튼을 숨겨 실수로 이동하는 것을 막음
+  const editing = s.view === 'edit' || s.view === 'apiform';   // 글을 쓰는 중에는 탭과 새 글 버튼을 숨겨 실수로 이동하는 것을 막음
   return h('div', { class: 'shell' }, [
     header(),
     h('main', { class: editing ? 'page no-tabs' : 'page' }, [err, ...body]),
     s.view === 'list' ? button('+ 새 글', () => go('#new'), { class: 'fab primary' }) : null,
+    s.view === 'apis' ? button('+ 새 API', () => go('#apinew'), { class: 'fab primary', disabled: !!s.checking }) : null,
     editing ? null : tabbar()]);
 } }).mount('#app');
 window.addEventListener('hashchange', route);

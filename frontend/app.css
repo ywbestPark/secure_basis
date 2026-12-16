@@ -135,7 +135,10 @@ input, textarea {
 .api-path { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 14px; word-break: break-all; }
 .api-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .api-msg { margin: 6px 0 0; font-size: 13px; color: var(--danger); word-break: break-all; }
-.api-btn { margin-top: 8px; }
+.api-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
+.pick { display: block; width: 100%; margin: 0 0 8px; text-align: left; word-break: break-all; }
+.pick[aria-pressed="true"] { border-color: var(--primary); color: var(--primary); font-weight: 700; }
+.notice { margin: 0 0 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--primary); border-radius: 10px; }
 /* 글자는 흰색 고정, 배경은 진한 색 → 라이트/다크 모두에서 대비 확보. 상태는 글자로도 적혀 있어 색에만 의존하지 않음 */
 .badge { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; color: #fff; background: #5f6368; }
 .m-GET { background: #1a5fd0; } .m-POST { background: #1e7e34; } .m-PUT { background: #9a5b00; } .m-DELETE { background: #b3261e; }
