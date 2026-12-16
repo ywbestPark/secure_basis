@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="stmt">
+  <!-- 먼저 전부 '사용 안 함'으로 두고, 실제 있는 것만 다시 켬. 행은 지우지 않아 이력이 남음 -->
+  <update id="disableAll">UPDATE SEC_STMT SET USE_YN = 'N'</update>
+  <!-- 있으면 갱신, 없으면 추가. 시간은 UTC -->
+  <update id="save">
+    MERGE INTO SEC_STMT t
+    USING (SELECT #{id} AS STMT_ID, #{type} AS SQL_TYPE, #{internal} AS INTERNAL_YN FROM DUAL) s
+       ON (t.STMT_ID = s.STMT_ID)
+     WHEN MATCHED THEN UPDATE SET t.SQL_TYPE = s.SQL_TYPE, t.INTERNAL_YN = s.INTERNAL_YN,
+          t.USE_YN = 'Y', t.LAST_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+     WHEN NOT MATCHED THEN INSERT (STMT_ID, SQL_TYPE, INTERNAL_YN, USE_YN, FIRST_AT, LAST_AT)
+          VALUES (s.STMT_ID, s.SQL_TYPE, s.INTERNAL_YN, 'Y', SYS_EXTRACT_UTC(SYSTIMESTAMP), SYS_EXTRACT_UTC(SYSTIMESTAMP))
+  </update>
+</mapper>
