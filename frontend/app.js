@@ -1,7 +1,27 @@
 'use strict';
 const { createApp, h, reactive } = Vue;
-// apis: API 관리 화면의 목록, checking: 지금 점검 중인 API 번호(0이면 없음, 중복 클릭 방지)
-const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '', form: {}, apis: [], checking: 0 });
+// apis: API 관리 목록, checking: 점검 중인 API 번호(0이면 없음, 중복 클릭 방지)
+// filter: API 목록의 상태 필터('' = 전체), theme: 화면 모드(auto/light/dark)
+const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '', form: {},
+  apis: [], checking: 0, filter: '', theme: 'auto' });
+
+// ---- 화면 모드(다크 모드) ----
+const THEMES = { auto: '자동', light: '라이트', dark: '다크' };
+const applyTheme = t => {
+  s.theme = t;
+  // 자동이면 속성을 지워서 CSS 의 prefers-color-scheme(휴대폰 설정)이 결정하게 함
+  if (t === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', t);
+  try { localStorage.setItem('theme', t); } catch (e) { /* 저장이 막혀도(사생활 보호 모드 등) 화면은 정상 동작 */ }
+};
+let savedTheme = 'auto';
+try { savedTheme = localStorage.getItem('theme') || 'auto'; } catch (e) { /* 읽기 실패 시 자동 */ }
+// 저장값이 예상 밖이면(손상, 옛 버전) 자동으로 되돌림
+applyTheme(Object.keys(THEMES).includes(savedTheme) ? savedTheme : 'auto');
+
+// 배포된 화면 버전: index.html 이 app.js 주소 뒤에 붙인 ?v=해시. 휴대폰이 새 화면을 쓰는지 확인하는 용도
+// (옵셔널 체이닝 ?. 은 서버의 구버전 node 가 문법 오류로 거부하므로 쓰지 않음)
+const VERSION = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/v=(\w+)/) || [])[1] || '개발';
 
 // ---- 공통 API 호출: CSRF 헤더, 401이면 한 번만 재발급 ----
 const xsrf = () => (document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/) || [])[1];
@@ -31,17 +51,18 @@ const run = fn => async () => {
 // ---- 화면 전환: 주소의 # 값을 사용해 휴대폰 뒤로 가기 지원 ----
 const route = run(async () => {
   const [name, id] = location.hash.slice(1).split('-');
-  if (name === 'new') { s.form = { title: '', content: '' }; s.view= 'edit'; }
+  if (name === 'new') { s.form = { title: '', content: '' }; s.view = 'edit'; }
   else if (name === 'apis') {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
     s.apis = await api('GET', '/api/admin/apis'); s.view = 'apis';
   }
+  else if (name === 'settings') { s.view = 'settings'; }   // 서버 호출이 없는 화면
   else if (name === 'edit' || name === 'post') {
     s.post = await api('GET', '/api/posts/' + Number(id));
     if (name === 'edit') s.form = { id: s.post.postId, title: s.post.title, content: s.post.content };
     s.view = name === 'edit' ? 'edit' : 'read';
   } else {
-    s.posts = await api('GET', '/api/posts?page=' + s.page); s.view= 'list';
+    s.posts = await api('GET', '/api/posts?page=' + s.page); s.view = 'list';
   }
 });
 const go = hash => { if (location.hash === hash) route(); else location.hash = hash; };
@@ -70,7 +91,7 @@ const remove = run(async () => {
 });
 const logout = run(async () => {
   await raw('POST', '/api/auth/logout');
-  s.posts = []; s.post = null; s.form = {}; s.apis = []; s.view = 'login';   //화면에 남은 데이터 삭제
+  s.posts = []; s.post = null; s.form = {}; s.apis = []; s.view = 'login';   // 화면에 남은 데이터 삭제
 });
 
 // ---- API 관리: 점검 ----
@@ -94,18 +115,24 @@ const checkAll = run(async () => {
   } finally { s.checking = 0; }
 });
 
-const button = (label, onClick, attrs) => h('button', { onClick, ...attrs }, label);
+// ---- 화면 조각 ----
+// 버튼은 항상 type=button (나중에 form 안에 들어가도 의도치 않게 제출되지 않도록)
+const button = (label, onClick, attrs) => h('button', { type: 'button', onClick, ...attrs }, label);
 const field = (tag, key, attrs) => h(tag, { ...attrs, value: s.form[key] || '', onInput: e => { s.form[key] = e.target.value; } });
 const kst = t => new Date(t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
 const STATUS_TEXT = { VALID: '정상', INVALID: '문제 있음', STALE: '변경됨', UNCHECKED: '점검 안 함' };
-// 상태 요약: 상단에 정상/문제 개수를 한눈에 보여줌
-const summary = () => {
+const FILTERS = [['', '전체'], ['VALID', '정상'], ['INVALID', '문제 있음'], ['STALE', '변경됨'], ['UNCHECKED', '점검 안 함']];
+
+// 상태별 개수 겸 필터: 칩을 누르면 해당 상태만 보이고, 한 번 더 누르면 전체로 돌아감
+const filterChips = () => {
   const n = {};
   s.apis.forEach(a => { n[a.status] = (n[a.status] || 0) + 1; });
-  return h('p', { class: 'summary' }, ['VALID', 'INVALID', 'STALE', 'UNCHECKED']
-    .map(k => STATUS_TEXT[k] + ' ' + (n[k] || 0)).join('  /  '));
+  return h('div', { class: 'chips', role: 'group', 'aria-label': '상태 필터' }, FILTERS.map(([k, label]) =>
+    h('button', { type: 'button', class: 'chip', 'aria-pressed': String(s.filter === k),
+      onClick: () => { s.filter = (s.filter === k ? '' : k); } },
+      label + ' ' + (k ? (n[k] || 0) : s.apis.length))));
 };
-// 상태 라벨: 색뿐 아니라 글자로도 구분됨. 값은 항상 textContent로 들어가므로 XSS 위험 없음
+// 상태 라벨은 색뿐 아니라 글자로도 구분됨. 서버 값은 항상 텍스트로만 들어가므로 XSS 위험 없음
 const apiItem = a => h('div', { class: 'api-item' }, [
   h('div', { class: 'api-head' }, [
     h('span', { class: 'badge m-' + a.method }, a.method),
@@ -121,33 +148,73 @@ const apiItem = a => h('div', { class: 'api-item' }, [
 ]);
 
 const views = {
-  loading: () => [h('p', '불러오는 중')],
-  error: () => [button('다시 시도', route)],
-  login: () => [h('h1', '로그인'),
-    field('input', 'userId', { placeholder: '아이디', autocomplete:'username' }),
-    field('input', 'password', { placeholder: '비밀번호', type: 'password', autocomplete: 'current-password',
-      onKeyup: e => { if (e.key === 'Enter') login(); } }),
-    button('로그인', login)],
-  list: () => [h('nav', [button('새 글', () => go('#new')),
-      h('span', [button('API 관리', () => go('#apis')), button('로그아웃', logout)])]),
-    ...s.posts.map(p => h('a', { class: 'item', href: '#post-' + p.postId }, [h('b', p.title), h('br'), h('small', kst(p.createdAt))])),
-    s.posts.length ? null : h('p', '글이 없습니다.'),
-    s.page > 0 ? button('이전', () => { s.page--; route(); }) : null,
-    s.posts.length === 20 ? button('다음', () => { s.page++; route(); }) : null],
-  apis: () => [h('nav', [button('목록', () => go('#list')),
-      h('span', [button('새로고침', () => go('#apis'), { disabled: !!s.checking }),
-        button(s.checking ? '점검 중' : '전체 점검', checkAll, { disabled: !!s.checking })])]),
-    h('h1', 'API 관리'), summary(),
-    ...s.apis.map(apiItem),
-    s.apis.length ? null : h('p', '등록된 API가 없습니다.')],
-  read: () => [h('nav', [button('목록', () => go('#list')),
-      h('span', [button('수정', () => go('#edit-' + s.post.postId)), button('삭제', remove)])]),
-    h('h1', s.post.title), h('small', kst(s.post.createdAt)),
-    h('div', { class: 'md', innerHTML: markdown(s.post.content) })],
-  edit: () => [h('nav', [button('취소', () => history.back()), button('저장', save)]),
-    field('input', 'title', { placeholder: '제목', maxlength: 200 }),
-    field('textarea', 'content', { placeholder: '마크다운으로 작성', maxlength: 100000 })]
+  loading: () => [h('div', { class: 'loading', role: 'status' }, [h('span', { class: 'spinner', 'aria-hidden': 'true' }), '불러오는 중'])],
+  error: () => [button('다시 시도', route, { class: 'primary block' })],
+  login: () => [h('section', { class: 'auth' }, [
+    h('h1', '개발일지'), h('p', { class: 'muted' }, '로그인이 필요합니다.'),
+    field('input', 'userId', { placeholder: '아이디', 'aria-label': '아이디', autocomplete: 'username',
+      autocapitalize: 'none', autocorrect: 'off', enterkeyhint: 'next' }),
+    field('input', 'password', { placeholder: '비밀번호', 'aria-label': '비밀번호', type: 'password',
+      autocomplete: 'current-password', enterkeyhint: 'go', onKeyup: e => { if (e.key === 'Enter') login(); } }),
+    button('로그인', login, { class: 'primary block' })])],
+  list: () => [
+    ...s.posts.map(p => h('a', { class: 'item', href: '#post-' + p.postId }, [h('b', p.title), h('small', kst(p.createdAt))])),
+    s.posts.length ? null : h('p', { class: 'empty' }, '글이 없습니다. 아래 새 글 버튼으로 첫 글을 써 보세요.'),
+    (s.page > 0 || s.posts.length === 20) ? h('div', { class: 'pager' }, [
+      s.page > 0 ? button('이전', () => { s.page--; route(); }) : null,
+      s.posts.length === 20 ? button('다음', () => { s.page++; route(); }) : null]) : null],
+  read: () => [h('article', { class: 'post' }, [
+    h('h2', { class: 'post-title' }, s.post.title), h('small', kst(s.post.createdAt)),
+    h('div', { class: 'md', innerHTML: markdown(s.post.content) })])],
+  edit: () => [
+    field('input', 'title', { placeholder: '제목', 'aria-label': '제목', maxlength: 200, class: 'title-input' }),
+    field('textarea', 'content', { placeholder: '마크다운으로 작성', 'aria-label': '내용', maxlength: 100000, class: 'body-input' })],
+  apis: () => {
+    const shown = s.filter ? s.apis.filter(a => a.status === s.filter) : s.apis;
+    return [filterChips(), ...shown.map(apiItem),
+      shown.length ? null : h('p', { class: 'empty' }, s.apis.length ? '해당 상태의 API가 없습니다.' : '등록된 API가 없습니다.')];
+  },
+  settings: () => [
+    h('section', { class: 'card' }, [h('h2', '화면 모드'),
+      h('div', { class: 'seg', role: 'group', 'aria-label': '화면 모드' }, Object.entries(THEMES).map(([k, label]) =>
+        h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.theme === k), onClick: () => applyTheme(k) }, label)))]),
+    h('section', { class: 'card' }, [h('h2', '계정'), button('로그아웃', logout, { class: 'danger block' })]),
+    h('p', { class: 'ver' }, '화면 버전 ' + VERSION)]
 };
-createApp({ render: () => h('main', [s.error ? h('p', { class: 'error' }, s.error) : null, ...views[s.view]()]) }).mount('#app');
+
+// ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정' };
+const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['settings', '설정', '#settings']];
+const tabOf = v => (v === 'read' ? 'list' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const header = () => {
+  const v = s.view; let left = null, right = [];
+  if (v === 'read') {
+    left = button('‹ 목록', () => go('#list'), { class: 'ghost' });
+    right = [button('수정', () => go('#edit-' + s.post.postId)), button('삭제', remove, { class: 'danger' })];
+  } else if (v === 'edit') {
+    left = button('취소', () => history.back(), { class: 'ghost' });
+    right = [button('저장', save, { class: 'primary' })];
+  } else if (v === 'apis') {
+    right = [button('새로고침', () => go('#apis'), { disabled: !!s.checking }),
+      button(s.checking ? '점검 중' : '전체 점검', checkAll, { class: 'primary', disabled: !!s.checking })];
+  }
+  const title = v === 'edit' ? (s.form.id ? '글 수정' : '새 글') : TITLES[v];
+  return h('header', { class: 'bar' }, [left, h('h1', { class: 'bar-title' }, title), h('div', { class: 'bar-actions' }, right)]);
+};
+const tabbar = () => h('nav', { class: 'tabs', 'aria-label': '주 메뉴' }, TABS.map(([key, label, hash]) =>
+  h('button', { type: 'button', class: 'tab', 'aria-current': tabOf(s.view) === key ? 'page' : null, onClick: () => go(hash) }, label)));
+
+const BARE = ['loading', 'error', 'login'];   // 상단바·탭 없이 가운데에 보이는 화면
+createApp({ render: () => {
+  const err = s.error ? h('p', { class: 'error', role: 'alert' }, s.error) : null;
+  const body = views[s.view]();
+  if (BARE.includes(s.view)) return h('main', { class: 'bare' }, [err, ...body]);
+  const editing = s.view === 'edit';   // 글을 쓰는 중에는 탭과 새 글 버튼을 숨겨 실수로 이동하는 것을 막음
+  return h('div', { class: 'shell' }, [
+    header(),
+    h('main', { class: editing ? 'page no-tabs' : 'page' }, [err, ...body]),
+    s.view === 'list' ? button('+ 새 글', () => go('#new'), { class: 'fab primary' }) : null,
+    editing ? null : tabbar()]);
+} }).mount('#app');
 window.addEventListener('hashchange', route);
 route();
