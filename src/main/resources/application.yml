@@ -11,3 +11,6 @@ mybatis:
 app:
   jwt:
     secret: ${JWT_SECRET}             # openssl rand -base64 32
+  session:
+    idle-minutes: 30                  # 이 시간 동안 요청이 없으면 로그아웃
+    max-minutes: 240                  # 계속 써도 로그인 4시간 뒤 다시 로그인

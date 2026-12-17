@@ -14,14 +14,18 @@ public class JwtService {
     public JwtService(@Value("${app.jwt.secret}") String secret) {
         this.key = Keys.hmacShaKeyFor(Base64.getDecoder().decode(secret));
     }
-    public String createAccess(String userId) {
+    public record Access(String userId, String sessionId) {}
+
+    /** 10분짜리지만 세션 만료(4시간)를 넘지 않음 */
+    public String createAccess(String userId, String sessionId, long sessionSeconds) {
         Instant now = Instant.now();
-        return Jwts.builder().issuer(ISSUER).subject(userId).issuedAt(Date.from(now))
-                .expiration(Date.from(now.plus(Duration.ofMinutes(10)))) // 탈취 피해 시간 제한
+        return Jwts.builder().issuer(ISSUER).subject(userId).claim("sid", sessionId).issuedAt(Date.from(now))
+                .expiration(Date.from(now.plusSeconds(Math.min(600, sessionSeconds))))
                 .signWith(key).compact();
     }
-    public String parseUserId(String token) {
-        return Jwts.parser().verifyWith(key).requireIssuer(ISSUER).build()
-                .parseSignedClaims(token).getPayload().getSubject();
+    public Access parse(String token) {
+        var claims = Jwts.parser().verifyWith(key).requireIssuer(ISSUER).build()
+                .parseSignedClaims(token).getPayload();
+        return new Access(claims.getSubject(), claims.get("sid", String.class));
     }
 }

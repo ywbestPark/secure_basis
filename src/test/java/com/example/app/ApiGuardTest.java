@@ -30,6 +30,7 @@ class ApiGuardTest {
     @Autowired WebApplicationContext context;
     @Autowired JdbcTemplate db;
     @Autowired JwtService jwt;
+    @Autowired com.example.app.security.SessionService sessions;
     @Autowired ApiGuardService guard;
     @Autowired ApiRegistry registry;
     @Autowired TamperDetector tamper;
@@ -79,7 +80,7 @@ class ApiGuardTest {
     }
 
     private int call(String url) throws Exception {
-        return mvc.perform(get(url).cookie(new Cookie("ACCESS", jwt.createAccess(USER)))).andReturn().getResponse().getStatus();
+        return mvc.perform(get(url).cookie(new Cookie("ACCESS", TestAuth.access(sessions, jwt, USER)))).andReturn().getResponse().getStatus();
     }
 
     @Test @DisplayName("게시판 API 5개가 VALID로 판정됨")

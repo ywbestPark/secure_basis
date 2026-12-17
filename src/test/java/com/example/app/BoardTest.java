@@ -27,6 +27,7 @@ class BoardTest {
     @Autowired WebApplicationContext context;
     @Autowired JdbcTemplate db;
     @Autowired JwtService jwt;
+    @Autowired com.example.app.security.SessionService sessions;
     @Autowired CommonDao dao;
     @Autowired com.example.app.data.ApiGuardService guard;
     MockMvc mvc;
@@ -93,7 +94,7 @@ class BoardTest {
 
     private MockHttpServletResponse call(String user, HttpMethod method, String url, String json) throws Exception {
         Cookie xsrf = mvc.perform(get("/api/auth/csrf")).andReturn().getResponse().getCookie("XSRF-TOKEN");
-        var req = request(method, url).cookie(new Cookie("ACCESS", jwt.createAccess(user)), xsrf)
+        var req = request(method, url).cookie(new Cookie("ACCESS", TestAuth.access(sessions, jwt, user)), xsrf)
                 .header("X-XSRF-TOKEN", xsrf.getValue());
         if (json != null) req.contentType("application/json").content(json);
         return mvc.perform(req).andReturn().getResponse();

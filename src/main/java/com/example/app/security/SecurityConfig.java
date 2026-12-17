@@ -18,7 +18,7 @@ import org.springframework.security.web.authentication.*;
 public class SecurityConfig {
     @Bean
     SecurityFilterChain chain(HttpSecurity http, ApiAuthorizationManager apiAuth,
-                              JwtService jwt, AccountService accounts,
+                              JwtService jwt, AccountService accounts, SessionService sessions,
                               com.example.app.data.CommonDao dao) throws Exception {
         http.csrf(csrf -> csrf.spa())  // 쿠키 인증이므로 CSRF 방어 필수
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
@@ -26,9 +26,10 @@ public class SecurityConfig {
             .authorizeHttpRequests(a -> a
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll() // 403·400이 401로 바뀌지 않게
                 .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
+                .requestMatchers("/api/auth/ping").authenticated()   // 글 입력 중 "사용 중" 신호
                 .requestMatchers("/api/**").access(apiAuth)
                 .anyRequest().denyAll())
-            .addFilterBefore(new JwtCookieFilter(jwt, accounts), UsernamePasswordAuthenticationFilter.class);
+            .addFilterBefore(new JwtCookieFilter(jwt, accounts, sessions), UsernamePasswordAuthenticationFilter.class);
         http.addFilterBefore(new AuditFilter(dao), org.springframework.security.web.csrf.CsrfFilter.class);
         return http.build();
     }

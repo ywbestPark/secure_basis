@@ -133,6 +133,36 @@ class SecurityTest {
         assertThat(send("/api/auth/refresh", null, refresh).getStatus()).isEqualTo(401);
     }
 
+    @Test @DisplayName("29분 미사용은 유지, 31분 미사용은 Access와 Refresh 모두 거부")
+    void idleTimeout() throws Exception {
+        var res = login(PASSWORD);
+        idle(29);
+        assertThat(me(res.getCookie("ACCESS"))).isEqualTo(200);
+        idle(31);
+        assertThat(me(res.getCookie("ACCESS"))).isEqualTo(401);
+        assertThat(send("/api/auth/refresh", null, res.getCookie("REFRESH")).getStatus()).isEqualTo(401);
+    }
+
+    @Test @DisplayName("4시간이 지나면 방금 사용했어도 거부")
+    void absoluteTimeout() throws Exception {
+        var res = login(PASSWORD);
+        db.update("UPDATE SEC_SESSION SET EXPIRES_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '1' MINUTE WHERE USER_ID = ?", USER);
+        assertThat(me(res.getCookie("ACCESS"))).isEqualTo(401);
+        assertThat(send("/api/auth/refresh", null, res.getCookie("REFRESH")).getStatus()).isEqualTo(401);
+    }
+
+    @Test @DisplayName("로그아웃하면 남은 Access 토큰도 즉시 무효")
+    void logoutKillsAccess() throws Exception {
+        var res = login(PASSWORD);
+        send("/api/auth/logout", null, res.getCookie("REFRESH"));
+        assertThat(me(res.getCookie("ACCESS"))).isEqualTo(401);
+    }
+
+    private void idle(int minutes) {
+        db.update("UPDATE SEC_SESSION SET LAST_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP) - NUMTODSINTERVAL(?, 'MINUTE') WHERE USER_ID = ?",
+                minutes, USER);
+    }
+
     private String body(String password) {
         return "{\"userId\":\"" + USER + "\",\"password\":\"" + password + "\"}";
     }

@@ -22,13 +22,33 @@
   </select>
   <insert id="insertToken">
     INSERT INTO SEC_REFRESH_TOKEN (TOKEN_HASH, FAMILY_ID, USER_ID, EXPIRES_AT)
-    VALUES (#{hash}, #{familyId}, #{userId}, SYS_EXTRACT_UTC(SYSTIMESTAMP) + INTERVAL '14' DAY)
+    SELECT #{hash}, SESSION_ID, USER_ID, EXPIRES_AT FROM SEC_SESSION WHERE SESSION_ID = #{familyId}
   </insert>
   <update id="useToken">
     UPDATE SEC_REFRESH_TOKEN SET USED_YN = 'Y'
      WHERE TOKEN_HASH = #{hash} AND USED_YN = 'N' AND EXPIRES_AT > SYS_EXTRACT_UTC(SYSTIMESTAMP)
   </update>
   <delete id="deleteFamily">DELETE FROM SEC_REFRESH_TOKEN WHERE FAMILY_ID = #{id}</delete>
+  <!-- 세션: FAMILY_ID와 SESSION_ID는 같은 값 -->
+  <insert id="insertSession">
+    INSERT INTO SEC_SESSION (SESSION_ID, USER_ID, PROVIDER, STARTED_AT, LAST_AT, EXPIRES_AT)
+    VALUES (#{id}, #{userId}, #{provider}, SYS_EXTRACT_UTC(SYSTIMESTAMP), SYS_EXTRACT_UTC(SYSTIMESTAMP),
+            SYS_EXTRACT_UTC(SYSTIMESTAMP) + NUMTODSINTERVAL(#{maxMinutes}, 'MINUTE'))
+  </insert>
+  <update id="touchSession">
+    UPDATE SEC_SESSION SET LAST_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+     WHERE SESSION_ID = #{id} AND USER_ID = #{userId}
+       AND EXPIRES_AT > SYS_EXTRACT_UTC(SYSTIMESTAMP)
+       AND LAST_AT > SYS_EXTRACT_UTC(SYSTIMESTAMP) - NUMTODSINTERVAL(#{idleMinutes}, 'MINUTE')
+  </update>
+  <select id="remainingSeconds" resultType="long">
+    SELECT ROUND((CAST(EXPIRES_AT AS DATE) - CAST(SYS_EXTRACT_UTC(SYSTIMESTAMP) AS DATE)) * 86400)
+      FROM SEC_SESSION WHERE SESSION_ID = #{id}
+  </select>
+  <delete id="deleteSession">DELETE FROM SEC_SESSION WHERE SESSION_ID = #{id}</delete>
+  <delete id="purgeSessions">
+    DELETE FROM SEC_SESSION WHERE USER_ID = #{id} AND EXPIRES_AT &lt; SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '1' DAY
+  </delete>
   <select id="findScope" resultType="map">
     SELECT r.DATA_SCOPE AS "type", u.DEPT_ID AS "deptId"
       FROM SEC_USER u JOIN SEC_USER_ROLE ur ON ur.USER_ID = u.USER_ID

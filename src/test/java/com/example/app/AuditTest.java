@@ -25,6 +25,7 @@ class AuditTest {
     @Autowired WebApplicationContext context;
     @Autowired JdbcTemplate db;
     @Autowired JwtService jwt;
+    @Autowired com.example.app.security.SessionService sessions;
     MockMvc mvc;
 
     @BeforeEach
@@ -62,7 +63,7 @@ class AuditTest {
 
     @Test @DisplayName("권한 없는 접근은 사용자 ID와 함께 기록됨")
     void userDenied() throws Exception {
-        mvc.perform(get(path).cookie(new Cookie("ACCESS", jwt.createAccess(USER))));
+        mvc.perform(get(path).cookie(new Cookie("ACCESS", TestAuth.access(sessions, jwt, USER))));
         assertThat(logged("URL_PATH = ? AND STATUS = 403 AND USER_ID = ?", path, USER)).isEqualTo(1);
     }
 }

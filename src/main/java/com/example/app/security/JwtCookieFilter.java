@@ -12,7 +12,10 @@ import org.springframework.web.util.WebUtils;
 public class JwtCookieFilter extends OncePerRequestFilter {
     private final JwtService jwt;
     private final AccountService accounts;
-    JwtCookieFilter(JwtService jwt, AccountService accounts) { this.jwt = jwt; this.accounts = accounts; }
+    private final SessionService sessions;
+    JwtCookieFilter(JwtService jwt, AccountService accounts, SessionService sessions) {
+        this.jwt = jwt; this.accounts = accounts; this.sessions = sessions;
+    }
 
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
@@ -20,9 +23,11 @@ public class JwtCookieFilter extends OncePerRequestFilter {
         Cookie cookie = WebUtils.getCookie(req, "ACCESS");
         if (cookie != null) {
             try {
-                String userId = jwt.parseUserId(cookie.getValue());
+                var access = jwt.parse(cookie.getValue());
+                String userId = access.userId();
                 var roles = accounts.authorities(userId);
-                if (!roles.isEmpty()) {
+                // 요청마다 확인: 30분 미사용, 4시간 초과, 로그아웃이면 토큰이 남아 있어도 거부
+                if (!roles.isEmpty() && sessions.touch(access.sessionId(), userId)) {
                     var context = SecurityContextHolder.createEmptyContext();
                     context.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(userId, null, roles));
                     SecurityContextHolder.setContext(context);

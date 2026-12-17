@@ -17,10 +17,12 @@ public class AuthController {
     private final AccountService accounts;
     private final JwtService jwt;
     private final RefreshTokenService refresh;
+    private final SessionService sessions;
 
     public AuthController(AuthenticationManager manager, AccountService accounts,
-                          JwtService jwt, RefreshTokenService refresh) {
-        this.manager = manager; this.accounts = accounts; this.jwt = jwt; this.refresh = refresh;
+                          JwtService jwt, RefreshTokenService refresh,
+                          SessionService sessions) {
+        this.manager = manager; this.accounts = accounts; this.jwt = jwt; this.refresh = refresh; this.sessions = sessions;
     }
 
     @GetMapping("/auth/csrf")
@@ -40,7 +42,7 @@ public class AuthController {
             throw e;
         }
         accounts.loginSucceeded(body.userId());
-        return cookies(refresh.issue(body.userId()));
+        return cookies(refresh.issue(body.userId(), "PASSWORD"));
     }
 
     @PostMapping("/auth/refresh")
@@ -52,6 +54,10 @@ public class AuthController {
                 .orElseGet(() -> ResponseEntity.status(401).build());
     }
 
+    /** 본문 없음: 세션 활동 시각 갱신은 JwtCookieFilter가 처리 */
+    @PostMapping("/auth/ping")
+    public ResponseEntity<Void> ping() { return ResponseEntity.noContent().build(); }
+
     @PostMapping("/auth/logout")
     public ResponseEntity<Void> logout(@CookieValue(name = "REFRESH", required = false) String token) {
         if (token != null) refresh.revoke(token);
@@ -62,9 +68,10 @@ public class AuthController {
     }
 
     private ResponseEntity<Void> cookies(RefreshTokenService.Issued i) {
+        long left = sessions.remainingSeconds(i.sessionId());
         return ResponseEntity.noContent()
-                .header(HttpHeaders.SET_COOKIE, cookie("ACCESS", jwt.createAccess(i.userId()), "/api", Duration.ofMinutes(10)))
-                .header(HttpHeaders.SET_COOKIE, cookie("REFRESH", i.token(), "/api/auth", Duration.ofDays(14)))
+                .header(HttpHeaders.SET_COOKIE, cookie("ACCESS", jwt.createAccess(i.userId(), i.sessionId(), left), "/api", Duration.ofSeconds(Math.min(600, left))))
+                .header(HttpHeaders.SET_COOKIE, cookie("REFRESH", i.token(), "/api/auth", Duration.ofSeconds(left)))
                 .build();
     }
 
