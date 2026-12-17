@@ -24,6 +24,8 @@
     }
   }
   window.fetch = function (input, init) {
+    // 입력 중에 보내는 '사용 중' 신호는 로딩바와 터치 차단 없이 조용히 처리
+    if (input === '/api/auth/ping') { return realFetch(input, init); }
     var method = ((init && init.method) || (input && input.method) || 'GET').toUpperCase();
     var write = method !== 'GET' && method !== 'HEAD';
     var finished = false;
@@ -51,7 +53,8 @@ const { createApp, h, reactive } = Vue;
 const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '', form: {},
   apis: [], checking: 0, filter: '', theme: 'auto',
   options: null, notice: '', saving: false,
-  events: [], rules: [], ruleNotice: '', savingRule: '' });   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
+  events: [], rules: [], ruleNotice: '', savingRule: '',
+  draft: null, draftNote: '' });   // 임시 저장: 이어 쓸 저장본, 상태 문구   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
 
 // ---- 화면 모드(다크 모드) ----
 const THEMES = { auto: '자동', light: '라이트', dark: '다크' };
@@ -71,6 +74,72 @@ applyTheme(Object.keys(THEMES).includes(savedTheme) ? savedTheme : 'auto');
 // (옵셔널 체이닝 ?. 은 서버의 구버전 node 가 문법 오류로 거부하므로 쓰지 않음)
 const VERSION = (((document.querySelector('script[src*="app.js"]') || {}).src || '').match(/v=(\w+)/) || [])[1] || '개발';
 
+// ---- 미사용 자동 로그아웃과 임시 저장 ----
+const IDLE_MS = 30 * 60 * 1000;          // 서버 app.session.idle-minutes 와 같은 값
+const PING_MS = 60 * 1000;               // 입력 중 서버에 알리는 간격(최대 1분에 한 번)
+const DRAFT_MS = 24 * 60 * 60 * 1000;    // 임시 저장 보관 시간
+// 저장소가 막혀도 화면은 동작해야 하므로 모두 try
+const store = {
+  get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },
+  set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } },
+  del: k => { try { localStorage.removeItem(k); } catch (e) { /* 무시 */ } },
+  keys: () => { try { return Object.keys(localStorage); } catch (e) { return []; } }
+};
+let lastInput = Date.now(), lastContact = Date.now(), dirty = false, draftTimer = null;
+const loggedIn = () => !['loading', 'error', 'login'].includes(s.view);
+// 여러 탭을 열었을 때 한 탭이라도 쓰고 있으면 로그아웃하지 않도록 마지막 입력 시각을 공유
+const touchNow = () => { lastInput = Date.now(); store.set('lastInput', String(lastInput)); };
+const idleFor = () => Date.now() - Math.max(lastInput, Number(store.get('lastInput')) || 0);
+
+const draftKey = () => {
+  const uid = store.get('uid');          // 계정별로 분리. 모르면 임시 저장하지 않음
+  return uid ? 'draft:' + uid + ':' + (s.form.id || 'new') : null;
+};
+const flushDraft = () => {
+  clearTimeout(draftTimer);
+  if (!dirty || s.view !== 'edit' || !draftKey()) return;
+  const ok = store.set(draftKey(), JSON.stringify({ title: s.form.title || '', content: s.form.content || '', at: Date.now() }));
+  if (ok) { dirty = false; s.draftNote = '임시 저장됨'; } else s.draftNote = '임시 저장 실패';
+};
+const dropDraft = () => { clearTimeout(draftTimer); dirty = false; if (draftKey()) store.del(draftKey()); };
+const readDraft = () => {
+  const k = draftKey();
+  try { const d = JSON.parse(k && store.get(k)); return d && Date.now() - d.at < DRAFT_MS ? d : null; } catch (e) { return null; }
+};
+// 24시간 지난 저장본 삭제 (all=true면 전부 삭제)
+const cleanDrafts = all => store.keys().filter(k => k.indexOf('draft:') === 0).forEach(k => {
+  let at = 0;
+  try { at = JSON.parse(store.get(k)).at; } catch (e) { /* 손상된 값은 삭제 */ }
+  if (all || Date.now() - at >= DRAFT_MS) store.del(k);
+});
+cleanDrafts(false);
+
+// 화면에 남은 데이터 삭제. 쓰던 글은 먼저 임시 저장
+const clearScreen = () => {
+  flushDraft();
+  s.posts = []; s.post = null; s.form = {}; s.apis = []; s.events = []; s.rules = []; s.options = null;
+  s.draft = null; s.draftNote = ''; s.notice = ''; s.view = 'login';
+};
+const autoLogout = async () => {
+  clearScreen();
+  s.error = '30분 동안 사용이 없어 로그아웃했습니다.';
+  try { await raw('POST', '/api/auth/logout'); } catch (e) { /* 연결이 안 돼도 서버가 30분 규칙으로 차단 */ }
+};
+const checkIdle = () => { if (loggedIn() && idleFor() >= IDLE_MS) { autoLogout(); return true; } return false; };
+const onActivity = () => {
+  if (checkIdle()) return;               // 잠금 해제 후 첫 터치가 만료를 되살리지 않게 먼저 검사
+  touchNow();
+  if (loggedIn() && Date.now() - lastContact >= PING_MS) {
+    lastContact = Date.now();
+    api('POST', '/api/auth/ping').catch(() => { /* 만료면 api()가 로그인 화면으로 전환 */ });
+  }
+};
+['pointerdown', 'keydown', 'input', 'touchmove', 'wheel'].forEach(n =>
+  window.addEventListener(n, onActivity, { capture: true, passive: true }));
+setInterval(checkIdle, 1000);
+// 휴대폰 잠금 중에는 타이머가 멈추므로 돌아올 때 바로 검사
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDraft(); else checkIdle(); });
+
 // ---- 공통 API 호출: CSRF 헤더, 401이면 한 번만 재발급 ----
 const xsrf = () => (document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/) || [])[1];
 async function raw(method, url, body) {
@@ -82,12 +151,13 @@ async function raw(method, url, body) {
 }
 let refreshing = null;   // 동시에 여러 번 재발급하면 재사용으로 판정되므로 하나로 묶음
 async function api(method, url, body) {
+  lastContact = Date.now();
   let res = await raw(method, url, body);
   if (res.status === 401) {
     refreshing = refreshing || raw('POST', '/api/auth/refresh').finally(() => { refreshing = null; });
     if ((await refreshing).ok) res = await raw(method, url, body);
   }
-  if (res.status === 401) { s.view = 'login'; throw new Error(''); }
+  if (res.status === 401) { clearScreen(); throw new Error(''); }
   if (!res.ok) {
     let message = '요청 실패 (' + res.status + ')';
     // 400이면 서버가 알려 주는 거절 사유를 그대로 보여 줌
@@ -106,6 +176,8 @@ const route = run(async () => {
   const [name, id] = location.hash.slice(1).split('-');
   if (name !== 'apis') s.notice = '';
   s.ruleNotice = '';
+  flushDraft();                          // 뒤로 가기 전에 쓰던 글 보관
+  s.draft = null; s.draftNote = '';
   if (name === 'apinew' || name === 'apiedit') {
     s.options = await api('GET', '/api/admin/apis/options');
     const a = name === 'apiedit' ? await api('GET', '/api/admin/apis/' + Number(id)) : null;
@@ -113,7 +185,7 @@ const route = run(async () => {
       : { method: 'GET', pattern: '/api/', accessType: 'SCOPED', stmtIds: [], roles: [] };
     s.view = 'apiform';
   }
-  else if (name === 'new') { s.form = { title: '', content: '' }; s.view = 'edit'; }
+  else if (name === 'new') { s.form = { title: '', content: '' }; s.draft = readDraft(); s.view = 'edit'; }
   else if (name === 'apis') {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
     s.apis = await api('GET', '/api/admin/apis'); s.view = 'apis';
@@ -124,6 +196,7 @@ const route = run(async () => {
   else if (name === 'edit' || name === 'post') {
     s.post = await api('GET', '/api/posts/' + Number(id));
     if (name === 'edit') s.form = { id: s.post.postId, title: s.post.title, content: s.post.content };
+    if (name === 'edit') s.draft = readDraft();
     s.view = name === 'edit' ? 'edit' : 'read';
   } else {
     s.posts = await api('GET', '/api/posts?page=' + s.page); s.view = 'list';
@@ -140,14 +213,19 @@ const markdown = text => DOMPurify.sanitize(marked.parse(text || ''),
 
 const login = run(async () => {
   const res = await raw('POST', '/api/auth/login', { userId: s.form.userId, password: s.form.password });
+  const uid = s.form.userId;
   s.form = {};
   if (!res.ok) throw new Error('로그인할 수 없습니다.');
+  store.set('uid', uid); touchNow();
   go('#list');
 });
 const save = run(async () => {
   const body = { title: s.form.title, content: s.form.content };
-  if (s.form.id) { await api('PUT', '/api/posts/' + s.form.id, body); go('#post-' + s.form.id); }
-  else go('#post-' + (await api('POST', '/api/posts', body)).postId);
+  const id = s.form.id;
+  flushDraft();                          // 저장에 실패해도 글이 남도록 먼저 보관
+  const target = id ? (await api('PUT', '/api/posts/' + id, body), id) : (await api('POST', '/api/posts', body)).postId;
+  dropDraft();                           // 등록에 성공하면 바로 삭제
+  go('#post-' + target);
 });
 const remove = run(async () => {
   if (!confirm('삭제할까요?')) return;
@@ -155,7 +233,8 @@ const remove = run(async () => {
 });
 const logout = run(async () => {
   await raw('POST', '/api/auth/logout');
-  s.posts = []; s.post = null; s.form = {}; s.apis = []; s.view = 'login';   // 화면에 남은 데이터 삭제
+  dirty = false; cleanDrafts(true);      // 직접 로그아웃하면 임시 저장본도 삭제
+  clearScreen(); store.del('uid');
 });
 
 // ---- API 관리: 점검 ----
@@ -199,7 +278,10 @@ const saveApi = run(async () => {
 // ---- 화면 조각 ----
 // 버튼은 항상 type=button (나중에 form 안에 들어가도 의도치 않게 제출되지 않도록)
 const button = (label, onClick, attrs) => h('button', { type: 'button', onClick, ...attrs }, label);
-const field = (tag, key, attrs) => h(tag, { ...attrs, value: s.form[key] || '', onInput: e => { s.form[key] = e.target.value; } });
+const field = (tag, key, attrs) => h(tag, { ...attrs, value: s.form[key] || '', onInput: e => {
+  s.form[key] = e.target.value;
+  if (s.view === 'edit') { dirty = true; s.draftNote = ''; clearTimeout(draftTimer); draftTimer = setTimeout(flushDraft, 1000); }
+} });
 const kst = t => new Date(t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
 const STATUS_TEXT = { VALID: '정상', INVALID: '문제 있음', STALE: '변경됨', UNCHECKED: '점검 안 함' };
 const FILTERS = [['', '전체'], ['VALID', '정상'], ['INVALID', '문제 있음'], ['STALE', '변경됨'], ['UNCHECKED', '점검 안 함']];
@@ -314,7 +396,12 @@ const views = {
   read: () => [h('article', { class: 'post' }, [
     h('h2', { class: 'post-title' }, s.post.title), h('small', kst(s.post.createdAt)),
     h('div', { class: 'md', innerHTML: markdown(s.post.content) })])],
-  edit: () => [
+  edit: () => s.draft ? [h('section', { class: 'card' }, [
+    h('h2', '임시 저장된 글이 있습니다'),
+    h('p', { class: 'muted' }, kst(s.draft.at) + ' · ' + (s.draft.title || '제목 없음')),
+    button('이어서 쓰기', () => { s.form.title = s.draft.title; s.form.content = s.draft.content; s.draft = null; }, { class: 'primary block' }),
+    button('버리기', () => { dropDraft(); s.draft = null; }, { class: 'danger block' })])] : [
+    s.draftNote ? h('p', { class: 'muted', role: 'status' }, s.draftNote) : null,
     field('input', 'title', { placeholder: '제목', 'aria-label': '제목', maxlength: 200, class: 'title-input' }),
     field('textarea', 'content', { placeholder: '마크다운으로 작성', 'aria-label': '내용', maxlength: 100000, class: 'body-input' })],
   apiform: () => apiForm(),
@@ -342,7 +429,7 @@ const header = () => {
     right = [button('수정', () => go('#edit-' + s.post.postId)), button('삭제', remove, { class: 'danger' })];
   } else if (v === 'edit') {
     left = button('취소', () => history.back(), { class: 'ghost' });
-    right = [button('저장', save, { class: 'primary' })];
+    right = s.draft ? [] : [button('저장', save, { class: 'primary' })];
   } else if (v === 'apiform') {
     left = button('취소', () => go('#apis'), { class: 'ghost' });
     right = [button(s.saving ? '저장 중' : '저장', saveApi, { class: 'primary', disabled: s.saving })];
