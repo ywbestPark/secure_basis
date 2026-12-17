@@ -170,3 +170,5 @@ input, textarea {
 
 /* 로그인 화면: 버튼 사이 간격 */
 .auth button + button { margin-top: 12px; }
+
+.card button:not(.seg-btn) + button, .card .seg + button { margin-top: 12px; }

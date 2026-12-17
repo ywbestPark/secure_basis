@@ -27,8 +27,16 @@ public class Application {
             int slash = text.indexOf('/');
             return slash >= 0 ? text.substring(slash + 1) : text;   // "/" 뒤의 숫자 부분만 사용
         } catch (ReflectiveOperationException | LinkageError e) {
-            // 한글을 쓰지 않는 이유: 로그 파일의 글자 인코딩이 환경마다 달라 깨질 수 있음
-            return "unknown";
+            // 1차 방법이 실패하면 톰캣 jar 매니페스트의 버전으로 다시 시도
+            try {
+                String v = Class.forName("org.apache.catalina.startup.Tomcat").getPackage().getImplementationVersion();
+                if (v != null) return v;
+            } catch (ReflectiveOperationException | LinkageError ignored) {
+                // 아래에서 원인과 함께 표시
+            }
+            // 보안 점검 때 원인을 바로 알 수 있도록 실패 이유를 버전 자리에 함께 표시
+            // (영문으로 적는 이유: 로그 파일의 글자 인코딩이 환경마다 달라 한글은 깨질 수 있음)
+            return "unknown (" + e.getClass().getSimpleName() + ")";
         }
     }
 }

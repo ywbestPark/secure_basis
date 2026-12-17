@@ -55,7 +55,8 @@ const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '',
   options: null, notice: '', saving: false,
   events: [], rules: [], ruleNotice: '', savingRule: '',
   draft: null, draftNote: '',
-  admin: false, shared: [], isPublic: '' });   // 관리자 메뉴 표시, 공개 글   // 임시 저장: 이어 쓸 저장본, 상태 문구   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
+  admin: false, shared: [], isPublic: '',
+  members: [], temp: null, done: '' });   // 회원 관리, 안내 문구   // 관리자 메뉴 표시, 공개 글   // 임시 저장: 이어 쓸 저장본, 상태 문구   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
 
 // ---- 화면 모드(다크 모드) ----
 const THEMES = { auto: '자동', light: '라이트', dark: '다크' };
@@ -88,7 +89,7 @@ const store = {
 };
 let knownUser = false;   // 이번에 열린 화면에서 로그인 아이디를 확인했는지
 let lastInput = Date.now(), lastContact = Date.now(), dirty = false, draftTimer = null;
-const loggedIn = () => !['loading', 'error', 'login'].includes(s.view);
+const loggedIn = () => !['loading', 'error', 'login', 'signup'].includes(s.view);
 // 여러 탭을 열었을 때 한 탭이라도 쓰고 있으면 로그아웃하지 않도록 마지막 입력 시각을 공유
 const touchNow = () => { lastInput = Date.now(); store.set('lastInput', String(lastInput)); };
 const idleFor = () => Date.now() - Math.max(lastInput, Number(store.get('lastInput')) || 0);
@@ -118,7 +119,7 @@ cleanDrafts(false);
 
 // 화면에 남은 데이터 삭제. 쓰던 글은 먼저 임시 저장
 const clearScreen = () => {
-  flushDraft(); knownUser = false; s.admin = false; s.shared = [];
+  flushDraft(); knownUser = false; s.admin = false; s.shared = []; s.members = []; s.temp = null;
   s.posts = []; s.post = null; s.form = {}; s.apis = []; s.events = []; s.rules = []; s.options = null;
   s.draft = null; s.draftNote = ''; s.notice = ''; s.view = 'login';
 };
@@ -180,6 +181,8 @@ const route = run(async () => {
   s.ruleNotice = '';
   flushDraft();                          // 뒤로 가기 전에 쓰던 글 보관
   s.draft = null; s.draftNote = '';
+  s.temp = null;
+  if (name === 'signup') { s.form = {}; s.done = ''; s.view = 'signup'; return; }   // 로그인 없이 보는 화면
   // 어떤 방식으로 로그인했든 서버에 아이디를 물어 임시 저장에 사용
   if (!knownUser) {
     const me = await api('GET', '/api/auth/whoami');
@@ -195,6 +198,7 @@ const route = run(async () => {
   else if (name === 'new') { s.form = { title: '', content: '' }; s.draft = readDraft(); s.view = 'edit'; }
   else if (name === 'shared') { s.shared = await api('GET', '/api/shared/posts?page=' + s.page); s.view = 'shared'; }
   else if (name === 'sread') { s.post = await api('GET', '/api/shared/posts/' + Number(id)); s.view = 'sread'; }
+  else if (name === 'members') { await loadMembers(); s.view = 'members'; }
   else if (name === 'apis') {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
     s.apis = await api('GET', '/api/admin/apis'); s.view = 'apis';
@@ -226,7 +230,7 @@ const login = run(async () => {
   const res = await raw('POST', '/api/auth/login', { userId: s.form.userId, password: s.form.password });
   const uid = s.form.userId;
   s.form = {};
-  if (!res.ok) throw new Error('로그인할 수 없습니다.');
+  if (!res.ok) throw new Error('로그인할 수 없습니다. 가입 직후라면 승인을 기다려 주세요.');
   store.set('uid', uid); touchNow();
   go('#list');
 });
@@ -247,6 +251,55 @@ const logout = run(async () => {
   dirty = false; cleanDrafts(true);      // 직접 로그아웃하면 임시 저장본도 삭제
   clearScreen(); store.del('uid');
 });
+
+// ---- 가입, 회원 관리, 비밀번호 ----
+const signup = run(async () => {
+  s.done = '';
+  if (s.form.password !== s.form.password2) throw new Error('비밀번호 확인이 일치하지 않습니다.');
+  const res = await raw('POST', '/api/auth/signup', { userId: s.form.userId, password: s.form.password });
+  if (!res.ok) {
+    let message = '가입할 수 없습니다.';
+    try { message = (await res.json()).message || message; } catch (e) { /* 본문 없음 */ }
+    throw new Error(message);
+  }
+  s.form = {}; s.done = '가입 요청을 받았습니다. 관리자 승인 후 로그인할 수 있습니다.';
+});
+const loadMembers = async () => {
+  s.members = (await api('GET', '/api/admin/members')).map(m => Object.assign(m, { pick: m.role || 'MEMBER' }));
+};
+const memberUrl = m => '/api/admin/members/' + encodeURIComponent(m.userId);
+const approve = m => run(async () => {
+  if (m.pick === 'ADMIN' && !confirm('모든 글과 회원·보안 관리 권한을 줍니다. 계속할까요?')) return;
+  await api('PUT', memberUrl(m), { status: 'ACTIVE', role: m.pick }); await loadMembers();
+});
+const stopMember = m => run(async () => {
+  if (!confirm('이 계정을 정지할까요?')) return;
+  await api('PUT', memberUrl(m), { status: 'STOP' }); await loadMembers();
+});
+const rejectMember = m => run(async () => {
+  if (!confirm('가입 요청을 삭제할까요?')) return;
+  await api('DELETE', memberUrl(m)); await loadMembers();
+});
+const resetPassword = m => run(async () => {
+  if (!confirm('임시 비밀번호를 발급할까요? 기존 비밀번호는 못 씁니다.')) return;
+  s.temp = { id: m.userId, password: (await api('POST', memberUrl(m) + '/password')).password };
+});
+const changePassword = run(async () => {
+  await api('POST', '/api/auth/password', { current: s.form.current, next: s.form.next });
+  clearScreen(); s.error = '비밀번호를 바꿨습니다. 다시 로그인해 주세요.';
+});
+const STATUS_NAMES = { PENDING: '승인 대기', ACTIVE: '사용 중', STOP: '정지' };
+const memberCard = m => h('section', { class: 'card' }, [
+  h('h2', m.email || m.userId),
+  h('p', { class: 'muted' }, (STATUS_NAMES[m.status] || m.status) + ' · ' + m.userId),
+  m.userId === store.get('uid') ? h('p', { class: 'muted' }, '본인 계정') : [
+    h('div', { class: 'seg', role: 'group', 'aria-label': '역할' }, ['MEMBER', 'ADMIN'].map(r =>
+      h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(m.pick === r), onClick: () => { m.pick = r; } }, r))),
+    button(m.status === 'ACTIVE' ? '역할 저장' : '승인', approve(m), { class: 'primary block' }),
+    m.status === 'PENDING' ? button('거절', rejectMember(m), { class: 'danger block' }) : null,
+    m.status === 'ACTIVE' ? button('정지', stopMember(m), { class: 'danger block' }) : null,
+    m.status !== 'PENDING' && !m.email ? button('임시 비밀번호', resetPassword(m), { class: 'block' }) : null,
+    s.temp && s.temp.id === m.userId ? h('p', { role: 'status' }, '임시 비밀번호(지금만 표시): ' + s.temp.password) : null]]);
 
 // ---- 글 공개 설정 ----
 const togglePublic = run(async () => {
@@ -409,7 +462,19 @@ const views = {
     field('input', 'password', { placeholder: '비밀번호', 'aria-label': '비밀번호', type: 'password',
       autocomplete: 'current-password', enterkeyhint: 'go', onKeyup: e => { if (e.key === 'Enter') login(); } }),
     button('로그인', login, { class: 'primary block' }),
-    button('Google 계정으로 로그인', () => { location.href = '/api/auth/google/start'; }, { class: 'block' })])],
+    button('Google 계정으로 로그인', () => { location.href = '/api/auth/google/start'; }, { class: 'block' }),
+    button('회원 가입', () => go('#signup'), { class: 'ghost block' })])],
+  signup: () => [h('section', { class: 'auth' }, [
+    h('h1', '회원 가입'), h('p', { class: 'muted' }, '관리자 승인 후 이용할 수 있습니다.'),
+    field('input', 'userId', { placeholder: '아이디 (소문자·숫자 4~20자)', 'aria-label': '아이디', autocomplete: 'username',
+      autocapitalize: 'none', autocorrect: 'off' }),
+    field('input', 'password', { placeholder: '비밀번호 (10자 이상)', 'aria-label': '비밀번호', type: 'password', autocomplete: 'new-password' }),
+    field('input', 'password2', { placeholder: '비밀번호 확인', 'aria-label': '비밀번호 확인', type: 'password', autocomplete: 'new-password' }),
+    s.done ? h('p', { role: 'status' }, s.done) : null,
+    button('가입 요청', signup, { class: 'primary block' }),
+    h('p', {}, h('a', { href: '/privacy.html' }, '개인정보처리방침')),
+    button('로그인 화면으로', () => go('#list'), { class: 'ghost block' })])],
+  members: () => s.members.map(memberCard),
   shared: () => [listTabs(),
     ...s.shared.map(p => h('a', { class: 'item', href: '#sread-' + p.postId }, [h('b', p.title), h('small', kst(p.createdAt))])),
     s.shared.length ? null : h('p', { class: 'empty' }, '공개된 글이 없습니다.'),
@@ -444,20 +509,27 @@ const views = {
     h('section', { class: 'card' }, [h('h2', '화면 모드'),
       h('div', { class: 'seg', role: 'group', 'aria-label': '화면 모드' }, Object.entries(THEMES).map(([k, label]) =>
         h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.theme === k), onClick: () => applyTheme(k) }, label)))]),
+    s.admin ? h('section', { class: 'card' }, [h('h2', '회원'), button('회원 관리', () => go('#members'), { class: 'block' })]) : null,
+    h('section', { class: 'card' }, [h('h2', '비밀번호 변경'),
+      field('input', 'current', { placeholder: '현재 비밀번호', 'aria-label': '현재 비밀번호', type: 'password', autocomplete: 'current-password' }),
+      field('input', 'next', { placeholder: '새 비밀번호 (10자 이상)', 'aria-label': '새 비밀번호', type: 'password', autocomplete: 'new-password' }),
+      button('변경', changePassword, { class: 'block' })]),
     h('section', { class: 'card' }, [h('h2', '계정'), button('로그아웃', logout, { class: 'danger block' })]),
     h('p', { class: 'ver' }, '화면 버전 ' + VERSION)]
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정', security: '보안', rules: '보안', shared: '게시판', sread: '글 읽기' };
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정', security: '보안', rules: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' ? 'security' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' ? 'security' : v === 'members' ? 'settings' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {
     left = button('‹ 목록', () => go('#list'), { class: 'ghost' });
     right = [button('수정', () => go('#edit-' + s.post.postId)), button('삭제', remove, { class: 'danger' })];
     if (s.isPublic) right.unshift(button(s.isPublic === 'Y' ? '공개 중' : '비공개', togglePublic));
+  } else if (v === 'members') {
+    left = button('‹ 설정', () => go('#settings'), { class: 'ghost' });
   } else if (v === 'sread') {
     left = button('‹ 목록', () => go('#shared'), { class: 'ghost' });
   } else if (v === 'edit') {
@@ -479,7 +551,7 @@ const header = () => {
 const tabbar = () => h('nav', { class: 'tabs', 'aria-label': '주 메뉴' }, TABS.filter(([key]) => s.admin || key === 'list' || key === 'settings').map(([key, label, hash]) =>
   h('button', { type: 'button', class: 'tab', 'aria-current': tabOf(s.view) === key ? 'page' : null, onClick: () => go(hash) }, label)));
 
-const BARE = ['loading', 'error', 'login'];   // 상단바·탭 없이 가운데에 보이는 화면
+const BARE = ['loading', 'error', 'login', 'signup'];   // 상단바·탭 없이 가운데에 보이는 화면
 createApp({ render: () => {
   const err = s.error ? h('p', { class: 'error', role: 'alert' }, s.error) : null;
   const body = views[s.view]();
@@ -494,5 +566,10 @@ createApp({ render: () => {
 } }).mount('#app');
 window.addEventListener('hashchange', route);
 const googleFailed = location.search === '?login=fail';
-if (googleFailed) history.replaceState(null, '', '/');
-route().then(() => { if (googleFailed && s.view === 'login') s.error = '구글 계정으로 로그인할 수 없습니다.'; });
+const googlePending = location.search === '?login=pending';
+if (googleFailed || googlePending) history.replaceState(null, '', '/');
+route().then(() => {
+  if (s.view !== 'login') return;
+  if (googleFailed) s.error = '구글 계정으로 로그인할 수 없습니다.';
+  if (googlePending) s.error = '가입 요청을 받았습니다. 관리자 승인 후 로그인할 수 있습니다.';
+});

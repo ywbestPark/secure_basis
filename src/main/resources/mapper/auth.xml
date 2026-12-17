@@ -57,10 +57,28 @@
     UPDATE SEC_USER_IDENTITY SET PROVIDER_UID = #{uid}
      WHERE PROVIDER = #{provider} AND EMAIL = #{email} AND PROVIDER_UID IS NULL
   </update>
-  <!-- 자동 가입 -->
-  <select id="countMembers" resultType="int">SELECT COUNT(*) FROM SEC_USER_ROLE WHERE ROLE_ID = 'MEMBER'</select>
-  <insert id="insertUser">INSERT INTO SEC_USER (USER_ID, PASSWORD_HASH) VALUES (#{userId}, #{password})</insert>
-  <insert id="insertMemberRole">INSERT INTO SEC_USER_ROLE (USER_ID, ROLE_ID) VALUES (#{userId}, 'MEMBER')</insert>
+  <!-- 가입과 회원 관리 -->
+  <select id="countPending" resultType="int">SELECT COUNT(*) FROM SEC_USER WHERE STATUS = 'PENDING'</select>
+  <insert id="insertUser">
+    INSERT INTO SEC_USER (USER_ID, PASSWORD_HASH, STATUS) VALUES (#{userId}, #{password}, 'PENDING')
+  </insert>
+  <select id="members" resultType="map">
+    SELECT u.USER_ID AS "userId", u.STATUS AS "status",
+           (SELECT MIN(r.ROLE_ID) FROM SEC_USER_ROLE r WHERE r.USER_ID = u.USER_ID) AS "role",
+           (SELECT MIN(i.EMAIL) FROM SEC_USER_IDENTITY i WHERE i.USER_ID = u.USER_ID) AS "email"
+      FROM SEC_USER u
+     ORDER BY CASE u.STATUS WHEN 'PENDING' THEN 0 ELSE 1 END, u.USER_ID
+     FETCH FIRST 200 ROWS ONLY
+  </select>
+  <update id="setStatus">UPDATE SEC_USER SET STATUS = #{status} WHERE USER_ID = #{userId}</update>
+  <update id="setPassword">
+    UPDATE SEC_USER SET PASSWORD_HASH = #{password}, FAIL_CNT = 0, LOCK_UNTIL = NULL WHERE USER_ID = #{userId}
+  </update>
+  <delete id="deleteRoles">DELETE FROM SEC_USER_ROLE WHERE USER_ID = #{id}</delete>
+  <insert id="insertRole">INSERT INTO SEC_USER_ROLE (USER_ID, ROLE_ID) VALUES (#{userId}, #{role})</insert>
+  <delete id="deleteUser">DELETE FROM SEC_USER WHERE USER_ID = #{id}</delete>
+  <delete id="deleteUserTokens">DELETE FROM SEC_REFRESH_TOKEN WHERE USER_ID = #{id}</delete>
+  <delete id="deleteUserSessions">DELETE FROM SEC_SESSION WHERE USER_ID = #{id}</delete>
   <insert id="insertIdentity">
     INSERT INTO SEC_USER_IDENTITY (PROVIDER, EMAIL, PROVIDER_UID, USER_ID) VALUES (#{provider}, #{email}, #{uid}, #{userId})
   </insert>

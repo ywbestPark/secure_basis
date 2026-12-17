@@ -68,6 +68,10 @@ public class GoogleLoginController {
             var flow = jwt.parseFlow(saved);
             if (code == null || !flow.state().equals(state)) throw new IllegalStateException("state");
             String userId = userOf(exchange(code, flow.verifier()), flow.nonce());
+            if (userId != null && members.pending(userId)) {   // 승인 전에는 세션을 만들지 않음
+                headers.setLocation(URI.create("/?login=pending"));
+                return ResponseEntity.status(302).headers(headers).build();
+            }
             if (userId == null || accounts.authorities(userId).isEmpty()) throw new IllegalStateException("not allowed");
             request.setAttribute(AuditFilter.USER, userId);
             headers.addAll(HttpHeaders.SET_COOKIE,
