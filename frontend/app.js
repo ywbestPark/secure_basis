@@ -85,6 +85,7 @@ const store = {
   del: k => { try { localStorage.removeItem(k); } catch (e) { /* 무시 */ } },
   keys: () => { try { return Object.keys(localStorage); } catch (e) { return []; } }
 };
+let knownUser = false;   // 이번에 열린 화면에서 로그인 아이디를 확인했는지
 let lastInput = Date.now(), lastContact = Date.now(), dirty = false, draftTimer = null;
 const loggedIn = () => !['loading', 'error', 'login'].includes(s.view);
 // 여러 탭을 열었을 때 한 탭이라도 쓰고 있으면 로그아웃하지 않도록 마지막 입력 시각을 공유
@@ -116,7 +117,7 @@ cleanDrafts(false);
 
 // 화면에 남은 데이터 삭제. 쓰던 글은 먼저 임시 저장
 const clearScreen = () => {
-  flushDraft();
+  flushDraft(); knownUser = false;
   s.posts = []; s.post = null; s.form = {}; s.apis = []; s.events = []; s.rules = []; s.options = null;
   s.draft = null; s.draftNote = ''; s.notice = ''; s.view = 'login';
 };
@@ -178,6 +179,8 @@ const route = run(async () => {
   s.ruleNotice = '';
   flushDraft();                          // 뒤로 가기 전에 쓰던 글 보관
   s.draft = null; s.draftNote = '';
+  // 어떤 방식으로 로그인했든 서버에 아이디를 물어 임시 저장에 사용
+  if (!knownUser) { store.set('uid', (await api('GET', '/api/auth/whoami')).userId); knownUser = true; }
   if (name === 'apinew' || name === 'apiedit') {
     s.options = await api('GET', '/api/admin/apis/options');
     const a = name === 'apiedit' ? await api('GET', '/api/admin/apis/' + Number(id)) : null;
@@ -386,7 +389,8 @@ const views = {
       autocapitalize: 'none', autocorrect: 'off', enterkeyhint: 'next' }),
     field('input', 'password', { placeholder: '비밀번호', 'aria-label': '비밀번호', type: 'password',
       autocomplete: 'current-password', enterkeyhint: 'go', onKeyup: e => { if (e.key === 'Enter') login(); } }),
-    button('로그인', login, { class: 'primary block' })])],
+    button('로그인', login, { class: 'primary block' }),
+    button('Google 계정으로 로그인', () => { location.href = '/api/auth/google/start'; }, { class: 'block' })])],
   list: () => [
     ...s.posts.map(p => h('a', { class: 'item', href: '#post-' + p.postId }, [h('b', p.title), h('small', kst(p.createdAt))])),
     s.posts.length ? null : h('p', { class: 'empty' }, '글이 없습니다. 아래 새 글 버튼으로 첫 글을 써 보세요.'),
@@ -460,4 +464,6 @@ createApp({ render: () => {
     editing ? null : tabbar()]);
 } }).mount('#app');
 window.addEventListener('hashchange', route);
-route();
+const googleFailed = location.search === '?login=fail';
+if (googleFailed) history.replaceState(null, '', '/');
+route().then(() => { if (googleFailed && s.view === 'login') s.error = '구글 계정으로 로그인할 수 없습니다.'; });

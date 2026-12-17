@@ -167,3 +167,6 @@ input, textarea {
 @keyframes load-move { from { transform: translateX(-100%); } to { transform: translateX(250%); } }
 /* 움직임 줄이기 설정 사용자는 고정 막대로 표시 */
 @media (prefers-reduced-motion: reduce) { .load-bar::after { animation: none; width: 100%; } }
+
+/* 로그인 화면: 버튼 사이 간격 */
+.auth button + button { margin-top: 12px; }

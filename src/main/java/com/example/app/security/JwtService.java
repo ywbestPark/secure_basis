@@ -23,6 +23,18 @@ public class JwtService {
                 .expiration(Date.from(now.plusSeconds(Math.min(600, sessionSeconds))))
                 .signWith(key).compact();
     }
+    public record Flow(String state, String nonce, String verifier) {}
+    private static final String FLOW = "secure-app-oauth";   // 발급자를 달리해 Access 토큰으로 쓸 수 없게 함
+
+    /** 구글로 다녀오는 동안 쿠키에 보관하는 값. 서명해서 조작 방지, 5분 유효 */
+    public String createFlow(Flow f) {
+        return Jwts.builder().issuer(FLOW).claim("state", f.state()).claim("nonce", f.nonce()).claim("verifier", f.verifier())
+                .expiration(Date.from(Instant.now().plusSeconds(300))).signWith(key).compact();
+    }
+    public Flow parseFlow(String token) {
+        var c = Jwts.parser().verifyWith(key).requireIssuer(FLOW).build().parseSignedClaims(token).getPayload();
+        return new Flow(c.get("state", String.class), c.get("nonce", String.class), c.get("verifier", String.class));
+    }
     public Access parse(String token) {
         var claims = Jwts.parser().verifyWith(key).requireIssuer(ISSUER).build()
                 .parseSignedClaims(token).getPayload();

@@ -55,6 +55,10 @@ public class AuthController {
     }
 
     /** 본문 없음: 세션 활동 시각 갱신은 JwtCookieFilter가 처리 */
+    /** 화면이 임시 저장을 계정별로 나누는 데 사용 */
+    @GetMapping("/auth/whoami")
+    public Map<String, String> whoami(Authentication auth) { return Map.of("userId", auth.getName()); }
+
     @PostMapping("/auth/ping")
     public ResponseEntity<Void> ping() { return ResponseEntity.noContent().build(); }
 
@@ -67,7 +71,7 @@ public class AuthController {
                 .build();
     }
 
-    private ResponseEntity<Void> cookies(RefreshTokenService.Issued i) {
+    ResponseEntity<Void> cookies(RefreshTokenService.Issued i) {
         long left = sessions.remainingSeconds(i.sessionId());
         return ResponseEntity.noContent()
                 .header(HttpHeaders.SET_COOKIE, cookie("ACCESS", jwt.createAccess(i.userId(), i.sessionId(), left), "/api", Duration.ofSeconds(Math.min(600, left))))

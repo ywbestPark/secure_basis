@@ -49,6 +49,14 @@
   <delete id="purgeSessions">
     DELETE FROM SEC_SESSION WHERE USER_ID = #{id} AND EXPIRES_AT &lt; SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '1' DAY
   </delete>
+  <!-- 외부 로그인 -->
+  <select id="findIdentity" resultType="string">
+    SELECT USER_ID FROM SEC_USER_IDENTITY WHERE PROVIDER = #{provider} AND PROVIDER_UID = #{uid}
+  </select>
+  <update id="bindIdentity">
+    UPDATE SEC_USER_IDENTITY SET PROVIDER_UID = #{uid}
+     WHERE PROVIDER = #{provider} AND EMAIL = #{email} AND PROVIDER_UID IS NULL
+  </update>
   <select id="findScope" resultType="map">
     SELECT r.DATA_SCOPE AS "type", u.DEPT_ID AS "deptId"
       FROM SEC_USER u JOIN SEC_USER_ROLE ur ON ur.USER_ID = u.USER_ID

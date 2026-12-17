@@ -25,8 +25,9 @@ public class SecurityConfig {
             .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
             .authorizeHttpRequests(a -> a
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll() // 403·400이 401로 바뀌지 않게
-                .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout").permitAll()
-                .requestMatchers("/api/auth/ping").authenticated()   // 글 입력 중 "사용 중" 신호
+                .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
+                        "/api/auth/google/start", "/api/auth/google/callback").permitAll()
+                .requestMatchers("/api/auth/ping", "/api/auth/whoami").authenticated()   // 글 입력 중 "사용 중" 신호
                 .requestMatchers("/api/**").access(apiAuth)
                 .anyRequest().denyAll())
             .addFilterBefore(new JwtCookieFilter(jwt, accounts, sessions), UsernamePasswordAuthenticationFilter.class);
