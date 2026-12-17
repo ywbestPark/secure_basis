@@ -18,3 +18,5 @@ app:
     client-id: ${GOOGLE_CLIENT_ID:}
     client-secret: ${GOOGLE_CLIENT_SECRET:}
     redirect-uri: https://ywbestpark.duckdns.org/api/auth/google/callback   # 콘솔 등록값과 글자까지 같아야 함
+    signup: true                      # 처음 온 구글 계정을 MEMBER로 자동 가입 (false면 등록된 메일만)
+    max-members: 100                  # 무분별한 가입을 막는 상한

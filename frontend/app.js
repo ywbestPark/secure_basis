@@ -54,7 +54,8 @@ const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '',
   apis: [], checking: 0, filter: '', theme: 'auto',
   options: null, notice: '', saving: false,
   events: [], rules: [], ruleNotice: '', savingRule: '',
-  draft: null, draftNote: '' });   // 임시 저장: 이어 쓸 저장본, 상태 문구   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
+  draft: null, draftNote: '',
+  admin: false, shared: [], isPublic: '' });   // 관리자 메뉴 표시, 공개 글   // 임시 저장: 이어 쓸 저장본, 상태 문구   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
 
 // ---- 화면 모드(다크 모드) ----
 const THEMES = { auto: '자동', light: '라이트', dark: '다크' };
@@ -117,7 +118,7 @@ cleanDrafts(false);
 
 // 화면에 남은 데이터 삭제. 쓰던 글은 먼저 임시 저장
 const clearScreen = () => {
-  flushDraft(); knownUser = false;
+  flushDraft(); knownUser = false; s.admin = false; s.shared = [];
   s.posts = []; s.post = null; s.form = {}; s.apis = []; s.events = []; s.rules = []; s.options = null;
   s.draft = null; s.draftNote = ''; s.notice = ''; s.view = 'login';
 };
@@ -180,7 +181,10 @@ const route = run(async () => {
   flushDraft();                          // 뒤로 가기 전에 쓰던 글 보관
   s.draft = null; s.draftNote = '';
   // 어떤 방식으로 로그인했든 서버에 아이디를 물어 임시 저장에 사용
-  if (!knownUser) { store.set('uid', (await api('GET', '/api/auth/whoami')).userId); knownUser = true; }
+  if (!knownUser) {
+    const me = await api('GET', '/api/auth/whoami');
+    store.set('uid', me.userId); s.admin = me.admin === 'Y'; knownUser = true;
+  }
   if (name === 'apinew' || name === 'apiedit') {
     s.options = await api('GET', '/api/admin/apis/options');
     const a = name === 'apiedit' ? await api('GET', '/api/admin/apis/' + Number(id)) : null;
@@ -189,6 +193,8 @@ const route = run(async () => {
     s.view = 'apiform';
   }
   else if (name === 'new') { s.form = { title: '', content: '' }; s.draft = readDraft(); s.view = 'edit'; }
+  else if (name === 'shared') { s.shared = await api('GET', '/api/shared/posts?page=' + s.page); s.view = 'shared'; }
+  else if (name === 'sread') { s.post = await api('GET', '/api/shared/posts/' + Number(id)); s.view = 'sread'; }
   else if (name === 'apis') {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
     s.apis = await api('GET', '/api/admin/apis'); s.view = 'apis';
@@ -200,6 +206,8 @@ const route = run(async () => {
     s.post = await api('GET', '/api/posts/' + Number(id));
     if (name === 'edit') s.form = { id: s.post.postId, title: s.post.title, content: s.post.content };
     if (name === 'edit') s.draft = readDraft();
+    // 공개 설정은 관리자의 본인 글에만 표시
+    s.isPublic = s.admin && name === 'post' ? (await api('GET', '/api/admin/posts/' + Number(id) + '/public')).publicYn : '';
     s.view = name === 'edit' ? 'edit' : 'read';
   } else {
     s.posts = await api('GET', '/api/posts?page=' + s.page); s.view = 'list';
@@ -239,6 +247,17 @@ const logout = run(async () => {
   dirty = false; cleanDrafts(true);      // 직접 로그아웃하면 임시 저장본도 삭제
   clearScreen(); store.del('uid');
 });
+
+// ---- 글 공개 설정 ----
+const togglePublic = run(async () => {
+  const open = s.isPublic !== 'Y';
+  if (open && !confirm('가입한 누구나 이 글을 읽을 수 있습니다. 서버 정보나 개인정보가 없는지 확인했나요?')) return;
+  await api('PUT', '/api/admin/posts/' + s.post.postId + '/public', { open: open });
+  s.isPublic = open ? 'Y' : 'N';
+});
+const listTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '글 목록' },
+  [['list', s.admin ? '전체 글' : '내 글'], ['shared', '공개 글']].map(([key, label]) =>
+    h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.view === key), onClick: () => { s.page = 0; go('#' + key); } }, label)));
 
 // ---- API 관리: 점검 ----
 // 점검 대상은 SCOPED만. NONE(권한 필드 점검이 필요 없는 API)은 서버가 점검하지 않으므로 버튼을 숨김
@@ -391,7 +410,14 @@ const views = {
       autocomplete: 'current-password', enterkeyhint: 'go', onKeyup: e => { if (e.key === 'Enter') login(); } }),
     button('로그인', login, { class: 'primary block' }),
     button('Google 계정으로 로그인', () => { location.href = '/api/auth/google/start'; }, { class: 'block' })])],
-  list: () => [
+  shared: () => [listTabs(),
+    ...s.shared.map(p => h('a', { class: 'item', href: '#sread-' + p.postId }, [h('b', p.title), h('small', kst(p.createdAt))])),
+    s.shared.length ? null : h('p', { class: 'empty' }, '공개된 글이 없습니다.'),
+    (s.page > 0 || s.shared.length === 20) ? h('div', { class: 'pager' }, [
+      s.page > 0 ? button('이전', () => { s.page--; route(); }) : null,
+      s.shared.length === 20 ? button('다음', () => { s.page++; route(); }) : null]) : null],
+  sread: () => views.read(),
+  list: () => [listTabs(),
     ...s.posts.map(p => h('a', { class: 'item', href: '#post-' + p.postId }, [h('b', p.title), h('small', kst(p.createdAt))])),
     s.posts.length ? null : h('p', { class: 'empty' }, '글이 없습니다. 아래 새 글 버튼으로 첫 글을 써 보세요.'),
     (s.page > 0 || s.posts.length === 20) ? h('div', { class: 'pager' }, [
@@ -423,14 +449,17 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정', security: '보안', rules: '보안' };
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정', security: '보안', rules: '보안', shared: '게시판', sread: '글 읽기' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' ? 'list' : v === 'rules' ? 'security' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' ? 'security' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {
     left = button('‹ 목록', () => go('#list'), { class: 'ghost' });
     right = [button('수정', () => go('#edit-' + s.post.postId)), button('삭제', remove, { class: 'danger' })];
+    if (s.isPublic) right.unshift(button(s.isPublic === 'Y' ? '공개 중' : '비공개', togglePublic));
+  } else if (v === 'sread') {
+    left = button('‹ 목록', () => go('#shared'), { class: 'ghost' });
   } else if (v === 'edit') {
     left = button('취소', () => history.back(), { class: 'ghost' });
     right = s.draft ? [] : [button('저장', save, { class: 'primary' })];
@@ -447,7 +476,7 @@ const header = () => {
     : v === 'apiform' ? (s.form.id ? 'API 수정' : 'API 등록') : TITLES[v];
   return h('header', { class: 'bar' }, [left, h('h1', { class: 'bar-title' }, title), h('div', { class: 'bar-actions' }, right)]);
 };
-const tabbar = () => h('nav', { class: 'tabs', 'aria-label': '주 메뉴' }, TABS.map(([key, label, hash]) =>
+const tabbar = () => h('nav', { class: 'tabs', 'aria-label': '주 메뉴' }, TABS.filter(([key]) => s.admin || key === 'list' || key === 'settings').map(([key, label, hash]) =>
   h('button', { type: 'button', class: 'tab', 'aria-current': tabOf(s.view) === key ? 'page' : null, onClick: () => go(hash) }, label)));
 
 const BARE = ['loading', 'error', 'login'];   // 상단바·탭 없이 가운데에 보이는 화면

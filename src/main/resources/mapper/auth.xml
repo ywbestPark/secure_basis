@@ -57,6 +57,13 @@
     UPDATE SEC_USER_IDENTITY SET PROVIDER_UID = #{uid}
      WHERE PROVIDER = #{provider} AND EMAIL = #{email} AND PROVIDER_UID IS NULL
   </update>
+  <!-- 자동 가입 -->
+  <select id="countMembers" resultType="int">SELECT COUNT(*) FROM SEC_USER_ROLE WHERE ROLE_ID = 'MEMBER'</select>
+  <insert id="insertUser">INSERT INTO SEC_USER (USER_ID, PASSWORD_HASH) VALUES (#{userId}, #{password})</insert>
+  <insert id="insertMemberRole">INSERT INTO SEC_USER_ROLE (USER_ID, ROLE_ID) VALUES (#{userId}, 'MEMBER')</insert>
+  <insert id="insertIdentity">
+    INSERT INTO SEC_USER_IDENTITY (PROVIDER, EMAIL, PROVIDER_UID, USER_ID) VALUES (#{provider}, #{email}, #{uid}, #{userId})
+  </insert>
   <select id="findScope" resultType="map">
     SELECT r.DATA_SCOPE AS "type", u.DEPT_ID AS "deptId"
       FROM SEC_USER u JOIN SEC_USER_ROLE ur ON ur.USER_ID = u.USER_ID

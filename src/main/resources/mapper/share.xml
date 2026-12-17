@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="share">
+  <!-- 공개 글: 조건 PUBLIC_YN = 'Y' 는 항상 고정 -->
+  <select id="list" resultType="com.example.app.board.PostRow">
+    SELECT POST_ID AS "postId", TITLE AS "title",
+           TO_CHAR(CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+      FROM BOARD_POST WHERE DEL_YN = 'N' AND PUBLIC_YN = 'Y'
+     ORDER BY POST_ID DESC OFFSET #{offset} ROWS FETCH NEXT 20 ROWS ONLY
+  </select>
+  <select id="one" resultType="com.example.app.board.PostRow">
+    SELECT POST_ID AS "postId", TITLE AS "title", CONTENT AS "content",
+           TO_CHAR(CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+      FROM BOARD_POST WHERE DEL_YN = 'N' AND PUBLIC_YN = 'Y' AND POST_ID = #{id}
+  </select>
+  <!-- 공개 설정: 본인 글만 -->
+  <select id="state" resultType="string">
+    SELECT PUBLIC_YN FROM BOARD_POST WHERE DEL_YN = 'N' AND POST_ID = #{id} AND OWNER_ID = #{userId}
+  </select>
+  <update id="setState">
+    UPDATE BOARD_POST SET PUBLIC_YN = #{publicYn} WHERE DEL_YN = 'N' AND POST_ID = #{id} AND OWNER_ID = #{userId}
+  </update>
+</mapper>

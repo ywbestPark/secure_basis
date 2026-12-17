@@ -57,7 +57,10 @@ public class AuthController {
     /** 본문 없음: 세션 활동 시각 갱신은 JwtCookieFilter가 처리 */
     /** 화면이 임시 저장을 계정별로 나누는 데 사용 */
     @GetMapping("/auth/whoami")
-    public Map<String, String> whoami(Authentication auth) { return Map.of("userId", auth.getName()); }
+    public Map<String, String> whoami(Authentication auth) {
+        boolean admin = auth.getAuthorities().stream().anyMatch(a -> "ADMIN".equals(a.getAuthority()));
+        return Map.of("userId", auth.getName(), "admin", admin ? "Y" : "N");   // 메뉴 표시용. 권한 검사는 서버가 함
+    }
 
     @PostMapping("/auth/ping")
     public ResponseEntity<Void> ping() { return ResponseEntity.noContent().build(); }

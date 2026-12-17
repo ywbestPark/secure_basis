@@ -25,6 +25,7 @@ public class GoogleLoginController {
     private final AccountService accounts;
     private final RefreshTokenService refresh;
     private final AuthController auth;
+    private final MemberService members;
     private final SecureRandom random = new SecureRandom();
     private final RestClient http;
 
@@ -32,9 +33,9 @@ public class GoogleLoginController {
                                  @Value("${app.google.client-secret}") String clientSecret,
                                  @Value("${app.google.redirect-uri}") String redirectUri,
                                  JwtService jwt, CommonDao dao, AccountService accounts,
-                                 RefreshTokenService refresh, AuthController auth) {
+                                 RefreshTokenService refresh, AuthController auth, MemberService members) {
         this.clientId = clientId; this.clientSecret = clientSecret; this.redirectUri = redirectUri;
-        this.jwt = jwt; this.dao = dao; this.accounts = accounts; this.refresh = refresh; this.auth = auth;
+        this.jwt = jwt; this.dao = dao; this.accounts = accounts; this.refresh = refresh; this.auth = auth; this.members = members;
         var factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(5));   // 구글이 응답하지 않아도 오래 붙잡지 않음
         factory.setReadTimeout(Duration.ofSeconds(10));
@@ -110,6 +111,7 @@ public class GoogleLoginController {
         if (userId == null && dao.updateNoScope("auth.bindIdentity", key) == 1) {   // 첫 로그인: 고유 ID 고정
             userId = dao.selectOneNoScope("auth.findIdentity", key);
         }
+        if (userId == null) userId = members.join("GOOGLE", (String) key.get("uid"), (String) key.get("email"));
         return userId;
     }
 
