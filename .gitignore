@@ -7,3 +7,4 @@ Wallet*/
 Wallet*.zip
 dist/
 .dist-hash
+logs/

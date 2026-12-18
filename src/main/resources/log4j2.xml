@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- 서버 로그 설정. 파일은 서버를 켤 때마다 새로 시작하고, 5일이 지난 파일은 자동 삭제 -->
+<Configuration status="WARN"> <!-- status: 로그 설정 자체의 오류만 화면에 표시 -->
+  <Properties>
+    <!-- 로그 폴더: 서버 환경 파일의 APP_LOG_DIR 값. 없으면 실행 위치의 logs 폴더 -->
+    <Property name="dir">${env:APP_LOG_DIR:-logs}</Property>
+    <!-- %replace: 요청값에 줄바꿈을 넣어 가짜 로그 줄을 끼워 넣는 공격(로그 위조)을 막음 -->
+    <Property name="pattern">%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX} %5p ${sys:PID:-} --- [%15.15t] %-40.40c{1.} : %replace{%m}{[\r\n]+}{ }%n</Property>
+  </Properties>
+
+  <Appenders>
+    <!-- 화면 출력: 서비스로 실행하면 systemd 저널에도 함께 남음 -->
+    <Console name="Console" target="SYSTEM_OUT">
+      <PatternLayout pattern="${pattern}"/>
+    </Console>
+
+    <!-- filePermissions: 소유자만 읽기·쓰기 (로그에 아이디, IP가 포함되므로) -->
+    <RollingFile name="File" fileName="${dir}/secure-app.log"
+                 filePattern="${dir}/secure-app-%d{yyyy-MM-dd}-%i.log" filePermissions="rw-------">
+      <PatternLayout pattern="${pattern}"/>
+      <Policies>
+        <!-- 서버를 켤 때마다 이전 내용을 보관 파일로 넘기고 새 secure-app.log 로 시작 -->
+        <OnStartupTriggeringPolicy/>
+        <!-- 날짜가 바뀌면(자정) 새 파일 -->
+        <TimeBasedTriggeringPolicy/>
+        <!-- 오류가 폭주해도 디스크가 차지 않도록 한 파일 100MB 상한 -->
+        <SizeBasedTriggeringPolicy size="100MB"/>
+      </Policies>
+      <!-- nomax: 같은 날 여러 번 나뉘어도 번호(-1, -2...)를 계속 올려 덮어쓰지 않음 -->
+      <DefaultRolloverStrategy fileIndex="nomax">
+        <!-- 보관 파일 정리: 마지막 기록이 5일 지난 것을 삭제. 현재 파일(secure-app.log)은 이름 규칙이 달라 대상 아님 -->
+        <Delete basePath="${dir}" maxDepth="1">
+          <IfFileName glob="secure-app-*.log"/>
+          <IfLastModified age="5d"/>
+        </Delete>
+      </DefaultRolloverStrategy>
+    </RollingFile>
+  </Appenders>
+
+  <Loggers>
+    <Root level="info">
+      <AppenderRef ref="Console"/>
+      <AppenderRef ref="File"/>
+    </Root>
+  </Loggers>
+</Configuration>
