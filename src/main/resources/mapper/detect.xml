@@ -62,4 +62,11 @@
       FROM SEC_DETECT_EVENT e JOIN COM_CODE c ON c.GRP_ID = 'DETECT_RULE' AND c.CODE = e.RULE_ID
      ORDER BY e.LAST_AT DESC FETCH FIRST 100 ROWS ONLY
   </select>
+
+  <!-- 보관 기간(days)이 지난 탐지 기록을 batch 건씩 삭제. 마지막 감지 시각(LAST_AT) 기준 -->
+  <delete id="purge">
+    DELETE FROM SEC_DETECT_EVENT
+     WHERE LAST_AT &lt; SYS_EXTRACT_UTC(SYSTIMESTAMP) - NUMTODSINTERVAL(#{days}, 'DAY')
+       AND ROWNUM &lt;= #{batch}
+  </delete>
 </mapper>

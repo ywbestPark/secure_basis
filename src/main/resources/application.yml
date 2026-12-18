@@ -18,6 +18,8 @@ app:
     client-id: ${GOOGLE_CLIENT_ID:}
     client-secret: ${GOOGLE_CLIENT_SECRET:}
     redirect-uri: https://ywbestpark.duckdns.org/api/auth/google/callback   # 콘솔 등록값과 글자까지 같아야 함
+  retention:
+    audit-days: 90                    # 접속 기록·탐지 기록 보관 일수(최소 7). 6시간마다 이보다 오래된 행 삭제. privacy.html 문구와 같게 유지
   member:
     signup: true                      # false면 새 가입을 받지 않음
     max-pending: 20                   # 승인 대기 상한: 가입 도배 방지

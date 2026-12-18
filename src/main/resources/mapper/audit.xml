@@ -5,4 +5,11 @@
     INSERT INTO SEC_AUDIT_LOG (USER_ID, CLIENT_IP, HTTP_METHOD, URL_PATH, STATUS, ELAPSED_MS, NOTE)
     VALUES (#{userId,jdbcType=VARCHAR}, #{ip}, #{method}, #{path}, #{status}, #{elapsed}, #{note,jdbcType=VARCHAR})
   </insert>
+
+  <!-- 보관 기간(days)이 지난 접속 기록을 batch 건씩 삭제. RetentionService 가 호출 -->
+  <delete id="purge">
+    DELETE FROM SEC_AUDIT_LOG
+     WHERE CREATED_AT &lt; SYS_EXTRACT_UTC(SYSTIMESTAMP) - NUMTODSINTERVAL(#{days}, 'DAY')
+       AND ROWNUM &lt;= #{batch}
+  </delete>
 </mapper>
