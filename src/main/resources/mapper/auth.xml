@@ -96,4 +96,17 @@
      WHERE a.HTTP_METHOD = #{method} AND ra.ROLE_ID IN
      <foreach collection="roles" item="r" open="(" separator="," close=")">#{r}</foreach>
   </select>
+
+  <!-- 만료 후 1일 지난 리프레시 토큰 정리(RetentionService 가 6시간마다 호출). USED_YN 은 조건에 넣지 않음 -->
+  <delete id="purgeExpiredTokens">
+    DELETE FROM SEC_REFRESH_TOKEN
+     WHERE EXPIRES_AT &lt; SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '1' DAY
+       AND ROWNUM &lt;= #{batch}
+  </delete>
+  <!-- 만료 후 1일 지난 세션 정리. 토큰에는 외래 키가 없어 세션을 지워도 토큰이 따라 지워지지 않으므로 위 쿼리를 먼저 실행 -->
+  <delete id="purgeExpiredSessions">
+    DELETE FROM SEC_SESSION
+     WHERE EXPIRES_AT &lt; SYS_EXTRACT_UTC(SYSTIMESTAMP) - INTERVAL '1' DAY
+       AND ROWNUM &lt;= #{batch}
+  </delete>
 </mapper>

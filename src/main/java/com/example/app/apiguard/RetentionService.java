@@ -38,6 +38,10 @@ public class RetentionService {
         int audit = deleteOld("audit.purge");
         int detect = deleteOld("detect.purge");
         log.info("retention: deleted audit={} detect={} (older than {} days)", audit, detect, days);
+        // 만료된 리프레시 토큰·세션 정리(만료 후 1일 경과분). 토큰 → 세션 순서
+        int token = deleteOld("auth.purgeExpiredTokens");
+        int session = deleteOld("auth.purgeExpiredSessions");
+        log.info("retention: deleted token={} session={} (expired more than 1 day)", token, session);
     }
 
     private int deleteOld(String id) {
