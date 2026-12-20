@@ -53,6 +53,7 @@ const { createApp, h, reactive } = Vue;
 const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '', form: {},
   apis: [], checking: 0, filter: '', theme: 'auto',
   options: null, notice: '', saving: false, detail: null, sqlView: null, descEdit: null,
+  audit: { items: [], next: null, hours: 24, errorOnly: false, user: '', path: '', busy: false, again: false, loaded: false, open: 0 },
   events: [], rules: [], ruleNotice: '', savingRule: '',
   draft: null, draftNote: '',
   admin: false, shared: [], isPublic: '',
@@ -208,6 +209,7 @@ const route = run(async () => {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
     s.apis = await api('GET', '/api/admin/apis'); s.view = 'apis';
   }
+  else if (name === 'audit') { await auditLoad(true); s.view = 'audit'; }   // 접속 기록: 서버의 GET /api/admin/audit (ADMIN 만 허용)
   else if (name === 'security') { s.events = await api('GET', '/api/admin/security/events'); s.view = 'security'; }
   else if (name === 'rules') { s.rules = await api('GET', '/api/admin/security/rules'); s.view = 'rules'; }
   else if (name === 'settings') { s.view = 'settings'; }   // 서버 호출이 없는 화면
@@ -535,9 +537,76 @@ const apiForm = () => {
     h('section', { class: 'card' }, [h('h2', '허용 역할'), ...s.options.roles.map(r => pick('roles', r, r))])];
 };
 
+// ---- 보안: 접속 기록(모든 API 호출 이력) ----
+// 서버(ADMIN 전용): GET /api/admin/audit?hours=&errorOnly=&user=&path=&before=  → { items: [30건], next: 다음 번호 또는 null }
+const AUDIT_HOURS = [[1, '1시간'], [24, '24시간'], [168, '7일'], [0, '전체']];
+const auditUrl = before => {
+  const a = s.audit;
+  let u = '/api/admin/audit?hours=' + a.hours + '&errorOnly=' + a.errorOnly;
+  if (a.user.trim()) u += '&user=' + encodeURIComponent(a.user.trim());
+  if (a.path.trim()) u += '&path=' + encodeURIComponent(a.path.trim());
+  if (before) u += '&before=' + before;
+  return u;
+};
+// reset=true 면 처음부터, false 면 이어서(더 보기). 조회 중에 조건이 또 바뀌면 끝난 뒤 한 번 더 처음부터 조회
+const auditLoad = async reset => {
+  const a = s.audit;
+  if (a.busy) { if (reset) a.again = true; return; }
+  a.busy = true;
+  try {
+    const r = await api('GET', auditUrl(reset ? 0 : a.next));
+    a.items = reset ? r.items : a.items.concat(r.items);
+    a.next = r.next;
+    if (reset) a.open = 0;
+    a.loaded = true;
+  } finally { a.busy = false; }
+  if (a.again) { a.again = false; await auditLoad(true); }
+};
+const auditGo = run(async () => { await auditLoad(true); });
+const auditMore = run(async () => { await auditLoad(false); });
+const auditSet = (key, val) => { s.audit[key] = val; return auditGo(); };
+
+// 2xx 초록, 3xx 주황, 4xx·5xx 빨강: 색뿐 아니라 숫자로도 구분됨
+const auditClass = st => st >= 400 ? 'st-INVALID' : st >= 300 ? 'st-STALE' : 'st-VALID';
+const auditRow = e => {
+  const open = s.audit.open === e.id;
+  return h('section', { class: 'card audit-row', key: e.id }, [
+    h('button', { type: 'button', class: 'audit-head', 'aria-expanded': String(open), onClick: () => { s.audit.open = open ? 0 : e.id; } }, [
+      h('span', { class: 'badge ' + auditClass(e.status) }, String(e.status)),
+      h('span', { class: 'api-path' }, e.method + ' ' + e.path)]),
+    h('small', { class: 'muted' }, kst(e.at) + ' · ' + (e.userId || '로그인 전')),
+    open ? h('div', { class: 'audit-detail' }, [
+      adRow('시각', kst(e.at)),
+      adRow('아이디', e.userId || '없음(로그인 전)'),
+      adRow('IP', e.ip || '없음'),
+      adRow('처리 시간', e.ms + ' ms'),
+      adRow('비고', e.note || '없음'),
+      adRow('기록 번호', String(e.id))]) : null]);
+};
+const auditView = () => {
+  const a = s.audit;
+  const kids = [
+    secTabs(),
+    h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '기간' },
+      AUDIT_HOURS.map(p => adSegBtn(p[1], a.hours === p[0], () => auditSet('hours', p[0])))),
+    h('div', { class: 'chips', role: 'group', 'aria-label': '결과 필터' }, [
+      h('button', { type: 'button', class: 'chip', 'aria-pressed': String(a.errorOnly), onClick: () => auditSet('errorOnly', !a.errorOnly) }, '오류만(400 이상)')]),
+    h('div', { class: 'audit-search' }, [
+      h('input', { class: 'audit-input', placeholder: '아이디', 'aria-label': '아이디', maxlength: 50, autocapitalize: 'none', autocorrect: 'off',
+        value: a.user, onInput: e => { a.user = e.target.value; }, onKeyup: e => { if (e.key === 'Enter') auditGo(); } }),
+      h('input', { class: 'audit-input', placeholder: '주소에 포함된 글자(예: /api/posts)', 'aria-label': '주소', maxlength: 100, autocapitalize: 'none', autocorrect: 'off',
+        value: a.path, onInput: e => { a.path = e.target.value; }, onKeyup: e => { if (e.key === 'Enter') auditGo(); } }),
+      button(a.busy ? '조회 중' : '조회', auditGo, { class: 'primary block', disabled: a.busy })])];
+  a.items.forEach(e => kids.push(auditRow(e)));
+  if (a.loaded && !a.items.length) kids.push(h('p', { class: 'empty' }, '조건에 맞는 기록이 없습니다.'));
+  if (a.next) kids.push(button(a.busy ? '불러오는 중' : '더 보기', auditMore, { class: 'block', disabled: a.busy }));
+  kids.push(h('p', { class: 'muted small' }, '기록은 90일 동안 보관됩니다. 이 화면을 여는 것도 접속 기록에 남습니다.'));
+  return kids;
+};
+
 // ---- 보안: 탐지 목록, 기준 조회·수정 ----
 const secTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '보안 메뉴' },
-  [['security', '탐지 목록'], ['rules', '기준']].map(([key, label]) =>
+  [['security', '탐지 목록'], ['rules', '기준'], ['audit', '접속 기록']].map(([key, label]) =>
     h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.view === key), onClick: () => go('#' + key) }, label)));
 const eventItem = e => h('section', { class: 'card' }, [
   h('h2', e.name + ' · ' + e.count + '회 (기준 ' + e.threshold + '회)'),
@@ -622,6 +691,7 @@ const views = {
     field('textarea', 'content', { placeholder: '마크다운으로 작성', 'aria-label': '내용', maxlength: 100000, class: 'body-input' })],
   apiform: () => apiForm(),
   apidetail: () => apiDetailView(),
+  audit: () => auditView(),
   apis: () => {
     const shown = s.filter ? s.apis.filter(a => a.status === s.filter) : s.apis;
     return [s.notice ? h('p', { class: 'notice', role: 'status' }, s.notice) : null, filterChips(), ...shown.map(apiItem),
@@ -641,9 +711,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' ? 'security' : v === 'members' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' ? 'security' : v === 'members' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {
@@ -663,7 +733,7 @@ const header = () => {
   } else if (v === 'apidetail') {
     left = button('‹ 목록', () => go('#apis'), { class: 'ghost' });
     right = s.detail && editable(s.detail) ? [button('수정', () => go('#apiedit-' + s.detail.id))] : [];
-  } else if (v === 'security' || v === 'rules') {
+  } else if (v === 'security' || v === 'rules' || v === 'audit') {
     right = [button('새로고침', () => go('#' + v))];
   } else if (v === 'apis') {
     right = [button('새로고침', () => go('#apis'), { disabled: !!s.checking }),
