@@ -17,7 +17,21 @@ public class AdminApiController {
     }
 
     @GetMapping
-    public List<Map<String, Object>> list() { return dao.selectListNoScope("apiguard.list", Map.of()); }
+    public List<Map<String, Object>> list() {
+        List<Map<String, Object>> rows = dao.selectListNoScope("apiguard.list", Map.of());
+        // 설명(목적)은 별도 테이블(SEC_API_DESC)에 있어 목록에 합쳐서 내려줌. 점검 쿼리(apiguard.list)는 그대로 둠
+        List<Map<String, Object>> ds = dao.selectListNoScope("apiadmin.descriptions", Map.of());
+        Map<Long, String> desc = new HashMap<>();
+        for (Map<String, Object> d : ds) desc.put(((Number) d.get("id")).longValue(), String.valueOf(d.get("description")));
+        List<Map<String, Object>> out = new ArrayList<>();
+        for (Map<String, Object> r : rows) {
+            Map<String, Object> row = new LinkedHashMap<>(r);
+            String text = desc.get(((Number) r.get("id")).longValue());
+            if (text != null) row.put("description", text);
+            out.add(row);
+        }
+        return out;
+    }
 
     @PostMapping("/{id}/check")
     public ApiGuardService.Result check(@PathVariable long id) {

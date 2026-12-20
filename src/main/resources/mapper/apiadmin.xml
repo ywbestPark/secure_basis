@@ -44,4 +44,38 @@
     INSERT INTO SEC_API_QUERY (API_ID, STMT_ID, MODE_TYPE) VALUES (#{id}, #{stmtId}, #{mode})
   </insert>
   <insert id="insertRole">INSERT INTO SEC_ROLE_API (ROLE_ID, API_ID) VALUES (#{role}, #{id})</insert>
+
+  <!-- ===== step21: API 상세 화면 ===== -->
+  <!-- 개요: API 한 건 + 설명(별도 테이블 SEC_API_DESC) -->
+  <select id="detail" resultType="map">
+    SELECT a.API_ID AS "id", a.HTTP_METHOD AS "method", a.URL_PATTERN AS "pattern", a.ACCESS_TYPE AS "accessType",
+           a.STATUS AS "status", TO_CHAR(a.CHECKED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "checkedAt", a.CHECK_MSG AS "message",
+           d.DESCRIPTION AS "description"
+      FROM SEC_API a LEFT JOIN SEC_API_DESC d ON d.API_ID = a.API_ID
+     WHERE a.API_ID = #{id}
+  </select>
+  <!-- 허용 역할과 그 역할의 데이터 범위(SELF/DEPT/ALL) -->
+  <select id="detailRoles" resultType="map">
+    SELECT r.ROLE_ID AS "role", r.DATA_SCOPE AS "scope"
+      FROM SEC_ROLE_API ra JOIN SEC_ROLE r ON r.ROLE_ID = ra.ROLE_ID
+     WHERE ra.API_ID = #{id} ORDER BY r.ROLE_ID
+  </select>
+  <!-- 등록된 쿼리: 지문은 앞 12자만(화면에서 점검 때와 같은지 눈으로 비교하는 용도) -->
+  <select id="detailQueries" resultType="map">
+    SELECT q.STMT_ID AS "stmtId", q.MODE_TYPE AS "mode", SUBSTR(q.FINGERPRINT, 1, 12) AS "fingerprint", s.SQL_TYPE AS "type"
+      FROM SEC_API_QUERY q LEFT JOIN SEC_STMT s ON s.STMT_ID = q.STMT_ID
+     WHERE q.API_ID = #{id} ORDER BY q.STMT_ID
+  </select>
+  <!-- 목록 화면용: 설명만 따로 읽어 컨트롤러에서 합침 -->
+  <select id="descriptions" resultType="map">
+    SELECT API_ID AS "id", DESCRIPTION AS "description" FROM SEC_API_DESC
+  </select>
+  <update id="saveDesc">
+    MERGE INTO SEC_API_DESC d
+    USING (SELECT #{id} AS API_ID FROM DUAL) s ON (d.API_ID = s.API_ID)
+    WHEN MATCHED THEN UPDATE SET d.DESCRIPTION = #{description}, d.UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+    WHEN NOT MATCHED THEN INSERT (API_ID, DESCRIPTION, UPDATED_AT)
+         VALUES (#{id}, #{description}, SYS_EXTRACT_UTC(SYSTIMESTAMP))
+  </update>
+  <delete id="deleteDesc">DELETE FROM SEC_API_DESC WHERE API_ID = #{id}</delete>
 </mapper>

@@ -172,3 +172,20 @@ input, textarea {
 .auth button + button { margin-top: 12px; }
 
 .card button:not(.seg-btn) + button, .card .seg + button { margin-top: 12px; }
+
+/* ---- API 상세 (step21): 색은 기존 토큰만 써서 라이트·다크 값을 새로 만들지 않음 ---- */
+.api-desc { margin: 4px 0 8px; line-height: 1.5; overflow-wrap: anywhere; }
+.kv { display: flex; gap: 10px; margin: 0 0 8px; line-height: 1.4; }
+.kv-k { flex: none; width: 5.5em; color: var(--muted); }
+.kv-v { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kv-line { margin: 0 0 6px; overflow-wrap: anywhere; }
+.card h3 { margin: 14px 0 6px; font-size: 14px; color: var(--muted); }
+.q-row { margin: 0 0 14px; padding-bottom: 12px; border-bottom: 1px solid var(--border); }
+.q-row:last-child { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.q-row .block { margin-top: 8px; }
+.sql-panel { margin-top: 10px; }
+.sql-panel .seg { margin-top: 8px; }
+.sql-box { margin: 10px 0 0; padding: 12px; background: var(--code-bg); border-radius: 8px; overflow-x: auto; font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; white-space: pre; }
+.sql-param { margin: 6px 0 0; font-size: 13px; overflow-wrap: anywhere; }
+.desc-input { display: block; width: 100%; min-height: 96px; margin: 4px 0 8px; font-size: 16px; }
+.small { font-size: 13px; }

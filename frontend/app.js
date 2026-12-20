@@ -52,7 +52,7 @@ const { createApp, h, reactive } = Vue;
 // filter: API 목록의 상태 필터('' = 전체), theme: 화면 모드(auto/light/dark)
 const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '', form: {},
   apis: [], checking: 0, filter: '', theme: 'auto',
-  options: null, notice: '', saving: false,
+  options: null, notice: '', saving: false, detail: null, sqlView: null, descEdit: null,
   events: [], rules: [], ruleNotice: '', savingRule: '',
   draft: null, draftNote: '',
   admin: false, shared: [], isPublic: '',
@@ -192,8 +192,13 @@ const route = run(async () => {
     s.options = await api('GET', '/api/admin/apis/options');
     const a = name === 'apiedit' ? await api('GET', '/api/admin/apis/' + Number(id)) : null;
     s.form = a ? { id: a.id, method: a.method, pattern: a.pattern, accessType: a.accessType, stmtIds: a.stmtIds.slice(), roles: a.roles.slice() }
-      : { method: 'GET', pattern: '/api/', accessType: 'SCOPED', stmtIds: [], roles: [] };
+      : { method: 'GET', pattern: '/api/', accessType: 'SCOPED', stmtIds: [], roles: [], description: '' };
     s.view = 'apiform';
+  }
+  else if (name === 'apidetail') {
+    // API 상세: 개요·특성·적용된 보안(서버의 GET /api/admin/apis/{id}/detail, ADMIN 만 허용)
+    s.detail = await api('GET', '/api/admin/apis/' + Number(id) + '/detail');
+    s.sqlView = null; s.descEdit = null; s.view = 'apidetail';
   }
   else if (name === 'new') { s.form = { title: '', content: '' }; s.draft = readDraft(); s.view = 'edit'; }
   else if (name === 'shared') { s.shared = await api('GET', '/api/shared/posts?page=' + s.page); s.view = 'shared'; }
@@ -345,6 +350,11 @@ const saveApi = run(async () => {
     const body = { method: f.method, pattern: f.pattern.trim(), accessType: f.accessType, stmtIds: f.stmtIds, roles: f.roles };
     const r = f.id ? await api('PUT', '/api/admin/apis/' + f.id, body) : await api('POST', '/api/admin/apis', body);
     s.notice = 'API ' + r.id + ' 저장됨 · 점검 결과: ' + (STATUS_TEXT[r.status] || r.status);
+    // 새 API 의 설명(목적)은 별도 API 로 저장. 실패해도 API 등록은 이미 끝났으므로 안내만 덧붙임
+    if (!f.id && f.description && f.description.trim()) {
+      try { await api('PUT', '/api/admin/apis/' + r.id + '/description', { description: f.description }); }
+      catch (e) { s.notice += ' (설명 저장 실패: ' + e.message + ')'; }
+    }
     s.filter = '';
     go('#apis');
   } finally { s.saving = false; }
@@ -379,12 +389,122 @@ const apiItem = a => h('div', { class: 'api-item' }, [
     h('span', { class: 'badge st-' + a.status }, STATUS_TEXT[a.status] || a.status),
     h('small', '접근 ' + a.accessType + ' · 쿼리 ' + a.queryCount + '개 · '
       + (a.checkedAt ? kst(a.checkedAt) : '점검 기록 없음'))]),
+  a.description ? h('p', { class: 'api-desc' }, a.description) : null,
   // 문제 사유는 서버가 '; '로 이어 저장하므로 한 줄씩 나눠 보여줌
   ...(a.message ? String(a.message).split('; ').map(m => h('p', { class: 'api-msg' }, m)) : []),
   h('div', { class: 'api-actions' }, [
+    button('상세', () => go('#apidetail-' + a.id), { disabled: !!s.checking }),
     checkable(a) ? button(s.checking === a.id ? '점검 중' : '점검', () => check(a.id), { disabled: !!s.checking }) : null,
     editable(a) ? button('수정', () => go('#apiedit-' + a.id), { disabled: !!s.checking }) : null])
 ]);
+
+// ---- API 상세: 개요·특성·적용된 보안·쿼리 보기 ----
+// 서버(모두 ADMIN 전용): GET /api/admin/apis/{id}/detail, GET /api/admin/apis/{id}/sql, PUT /api/admin/apis/{id}/description
+const AD_METHOD = { GET: '조회', POST: '등록·실행', PUT: '수정', DELETE: '삭제' };
+const AD_ACCESS = { NONE: '로그인과 역할만 확인합니다(데이터 범위 점검 없음)', SCOPED: '데이터 범위(본인·부서·전체)를 쿼리에 적용합니다' };
+const AD_SCOPE = { ALL: '전체 데이터', DEPT: '같은 부서 데이터', SELF: '본인 데이터만' };
+const AD_SCOPE_SHORT = { SELF: '본인', DEPT: '부서', ALL: '전체' };
+const AD_MODE = { READ: '읽기', WRITE: '쓰기' };
+const AD_SOURCE = { USER_ID: '로그인한 사용자 아이디', DEPT_ID: '로그인한 사용자 부서' };
+// ? 자리에 들어가는 값: common.* 은 서버가 로그인 정보로 채우고, 나머지는 요청에서 받은 값
+const adParam = p => p.indexOf('common.') === 0 ? p + ' (서버가 채움)' : p + ' (요청에서 받은 값)';
+
+const adBox = (title, kids) => h('section', { class: 'card' }, [h('h2', title)].concat(kids));
+const adRow = (k, v) => h('p', { class: 'kv' }, [h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v)]);
+const adSegBtn = (label, on, click) => h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(on), onClick: click }, label);
+
+// 설명(목적) 쓰기·수정
+const adStartDesc = () => { s.descEdit = s.detail.description || ''; };
+const adCancelDesc = () => { s.descEdit = null; };
+const adSaveDesc = run(async () => {
+  if (s.saving) return;   // 두 번 눌러 중복 저장되는 것을 막음
+  s.saving = true;
+  try {
+    const r = await api('PUT', '/api/admin/apis/' + s.detail.id + '/description', { description: s.descEdit });
+    s.detail.description = r.description;
+    s.descEdit = null;
+  } finally { s.saving = false; }
+});
+
+// 쿼리 보기: 같은 버튼을 다시 누르면 닫힘. 범위·선택 조건을 바꾸면 서버에서 다시 펼쳐 받음
+const adLoadSql = async (stmt, scope, opt) => {
+  s.sqlView = { stmt: stmt, scope: scope, opt: opt, data: null, error: '' };
+  const view = s.sqlView;
+  try {
+    view.data = await api('GET', '/api/admin/apis/' + s.detail.id + '/sql?stmt=' + encodeURIComponent(stmt) + '&scope=' + scope + '&opt=' + opt);
+  } catch (e) { view.error = e.message || '조회하지 못했습니다'; }
+};
+const adToggleSql = stmt => run(async () => {
+  if (s.sqlView && s.sqlView.stmt === stmt) { s.sqlView = null; return; }
+  await adLoadSql(stmt, 'SELF', 'off');
+})();
+const adSetSql = (scope, opt) => run(async () => { await adLoadSql(s.sqlView.stmt, scope, opt); })();
+
+const adSqlPanel = () => {
+  const v = s.sqlView;
+  const kids = [
+    h('p', { class: 'muted small' }, '권한 점검이 쓰는 방식 그대로 펼친 SQL입니다. ? 는 값이 들어갈 자리입니다.'),
+    h('div', { class: 'seg', role: 'group', 'aria-label': '데이터 범위' },
+      ['SELF', 'DEPT', 'ALL'].map(k => adSegBtn(AD_SCOPE_SHORT[k], v.scope === k, () => adSetSql(k, v.opt)))),
+    h('div', { class: 'seg', role: 'group', 'aria-label': '선택 조건' },
+      [['off', '선택 조건 꺼짐'], ['on', '선택 조건 켜짐']].map(p => adSegBtn(p[1], v.opt === p[0], () => adSetSql(v.scope, p[0]))))];
+  if (v.error) kids.push(h('p', { class: 'api-msg' }, v.error));
+  else if (!v.data) kids.push(h('p', { class: 'muted' }, '불러오는 중입니다.'));
+  else {
+    kids.push(h('pre', { class: 'sql-box' }, v.data.sql));
+    if (v.data.params.length) v.data.params.forEach((p, i) => kids.push(h('p', { class: 'sql-param' }, (i + 1) + '번째 ? : ' + adParam(p))));
+    else kids.push(h('p', { class: 'sql-param' }, '값이 들어갈 자리(?)가 없습니다.'));
+  }
+  return h('div', { class: 'sql-panel' }, kids);
+};
+const adQueryRow = q => {
+  const open = !!s.sqlView && s.sqlView.stmt === q.stmtId;
+  return h('div', { class: 'q-row' }, [
+    h('div', { class: 'api-head' }, [
+      h('span', { class: 'badge m-' + (q.mode === 'READ' ? 'GET' : 'POST') }, AD_MODE[q.mode] || q.mode),
+      h('span', { class: 'api-path' }, q.stmtId)]),
+    h('small', { class: 'muted' }, '종류 ' + (q.type || '?') + ' · 지문 ' + (q.fingerprint || '점검 전')),
+    button(open ? '쿼리 닫기' : '쿼리 보기', () => adToggleSql(q.stmtId), { class: 'block' }),
+    open ? adSqlPanel() : null]);
+};
+
+const apiDetailView = () => {
+  const d = s.detail;
+  if (!d) return [h('p', { class: 'empty' }, '불러오는 중입니다.')];
+  const scoped = d.accessType === 'SCOPED';
+  const overview = adBox('이 API는', [
+    h('div', { class: 'api-head' }, [h('span', { class: 'badge m-' + d.method }, d.method), h('span', { class: 'api-path' }, d.pattern)]),
+    s.descEdit === null
+      ? h('p', { class: d.description ? 'api-desc' : 'muted' }, d.description || '목적 설명이 아직 없습니다.')
+      : h('textarea', { class: 'desc-input', maxlength: 300, 'aria-label': 'API 설명', value: s.descEdit, onInput: e => { s.descEdit = e.target.value; } }),
+    s.descEdit === null
+      ? button(d.description ? '설명 수정' : '설명 쓰기', adStartDesc, { class: 'block' })
+      : h('div', { class: 'api-actions' }, [button('취소', adCancelDesc), button(s.saving ? '저장 중' : '저장', adSaveDesc, { class: 'primary', disabled: s.saving })])]);
+  const traits = adBox('특성', [
+    adRow('동작', AD_METHOD[d.method] || d.method),
+    adRow('접근 유형', d.accessType + ' — ' + (AD_ACCESS[d.accessType] || '')),
+    adRow('상태', scoped ? (STATUS_TEXT[d.status] || d.status) : '점검 대상 아님'),
+    adRow('마지막 점검', d.checkedAt ? kst(d.checkedAt) : '점검 기록 없음'),
+    adRow('등록 쿼리', d.queries.length + '개')]);
+  const roleLines = d.roles.length
+    ? d.roles.map(r => h('p', { class: 'kv-line' }, r.role + ' · ' + (AD_SCOPE[r.scope] || r.scope)))
+    : [h('p', { class: 'api-msg' }, '허용된 역할이 없습니다. 아무도 호출할 수 없습니다.')];
+  const fieldLines = d.fields.length
+    ? d.fields.map(f => h('p', { class: 'kv-line' }, f.name + ' ← ' + (AD_SOURCE[f.source] || f.source) + ' → 컬럼 ' + f.col))
+    : [h('p', { class: 'muted' }, scoped ? '필수 필드가 등록되지 않았습니다.' : '없음(데이터 범위를 적용하지 않는 API)')];
+  const security = adBox('적용된 보안', [
+    h('h3', '허용 역할과 데이터 범위'), ...roleLines,
+    h('h3', '필수 필드(서버가 채우고 쿼리에서 점검)'), ...fieldLines,
+    h('h3', '점검 결과'),
+    scoped && d.status !== 'VALID' ? h('p', { class: 'api-msg' }, '사용하려면 점검 결과가 정상이어야 합니다. 지금 상태: ' + (STATUS_TEXT[d.status] || d.status)) : null,
+    ...(d.message ? String(d.message).split('; ').map(m => h('p', { class: 'api-msg' }, m)) : []),
+    d.message ? null : h('p', { class: 'kv-line' }, !scoped ? '점검 대상 아님' : d.status === 'VALID' ? '문제 없음' : '아직 점검하지 않았습니다.'),
+    h('p', { class: 'muted small' }, '모든 API 공통: 로그인(세션) 확인, 쓰기 요청의 CSRF 검사, 접속 기록(감사 로그), 이상 탐지.')]);
+  const queries = adBox('쿼리 보기', d.queries.length ? d.queries.map(q => adQueryRow(q))
+    : [h('p', { class: 'muted' }, scoped ? '등록된 쿼리가 없습니다. 수정 화면에서 쿼리를 등록하세요.'
+      : '이 API는 쿼리 등록 대상이 아니라 서버 코드가 직접 처리합니다. 그래서 여기서 SQL을 볼 수 없습니다.')]);
+  return [overview, traits, security, queries];
+};
 
 const codesOf = group => s.options.codes.filter(c => c.group === group);
 // 하나만 고르는 버튼 묶음
@@ -403,6 +523,7 @@ const apiForm = () => {
   // 저장돼 있지만 지금은 목록에 없는 쿼리도 보여 줘야 해제할 수 있음
   const gone = s.form.stmtIds.filter(id => !known.some(q => q.id === id));
   return [
+    s.form.id ? null : h('section', { class: 'card' }, [h('h2', '설명(목적)'), field('textarea', 'description', { placeholder: '이 API가 무엇을 위한 것인지 적어 주세요(선택, 300자까지)', 'aria-label': 'API 설명', maxlength: 300, class: 'desc-input' })]),
     h('section', { class: 'card' }, [h('h2', '호출 방식'), choose('method', 'HTTP_METHOD')]),
     h('section', { class: 'card' }, [h('h2', '주소'),
       field('input', 'pattern', { placeholder: '/api/items/{id}', 'aria-label': '주소', maxlength: 200, autocapitalize: 'none', autocorrect: 'off' })]),
@@ -500,6 +621,7 @@ const views = {
     field('input', 'title', { placeholder: '제목', 'aria-label': '제목', maxlength: 200, class: 'title-input' }),
     field('textarea', 'content', { placeholder: '마크다운으로 작성', 'aria-label': '내용', maxlength: 100000, class: 'body-input' })],
   apiform: () => apiForm(),
+  apidetail: () => apiDetailView(),
   apis: () => {
     const shown = s.filter ? s.apis.filter(a => a.status === s.filter) : s.apis;
     return [s.notice ? h('p', { class: 'notice', role: 'status' }, s.notice) : null, filterChips(), ...shown.map(apiItem),
@@ -519,9 +641,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', settings: '설정', security: '보안', rules: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' ? 'security' : v === 'members' ? 'settings' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' ? 'security' : v === 'members' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {
@@ -538,6 +660,9 @@ const header = () => {
   } else if (v === 'apiform') {
     left = button('취소', () => go('#apis'), { class: 'ghost' });
     right = [button(s.saving ? '저장 중' : '저장', saveApi, { class: 'primary', disabled: s.saving })];
+  } else if (v === 'apidetail') {
+    left = button('‹ 목록', () => go('#apis'), { class: 'ghost' });
+    right = s.detail && editable(s.detail) ? [button('수정', () => go('#apiedit-' + s.detail.id))] : [];
   } else if (v === 'security' || v === 'rules') {
     right = [button('새로고침', () => go('#' + v))];
   } else if (v === 'apis') {
