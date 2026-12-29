@@ -196,3 +196,7 @@ input, textarea {
 .audit-detail { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
 .audit-search { margin: 0 0 12px; }
 .audit-input { display: block; width: 100%; margin: 0 0 8px; font-size: 16px; }
+/* CWE 점검: 16px 미만이면 아이폰이 입력 때 화면을 확대함 */
+.cwe-code { display: block; width: 100%; min-height: 240px; margin: 0 0 8px; font: 16px/1.4 monospace; white-space: pre; }
+.cwe-line { overflow-x: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
+.cwe-code + button.block { margin-bottom: 12px; }   /* 결과 박스와 간격 */

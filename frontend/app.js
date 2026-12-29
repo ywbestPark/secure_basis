@@ -55,6 +55,7 @@ const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '',
   options: null, notice: '', saving: false, detail: null, sqlView: null, descEdit: null,
   audit: { items: [], next: null, hours: 24, errorOnly: false, user: '', path: '', busy: false, again: false, loaded: false, open: 0 },
   events: [], rules: [], ruleNotice: '', savingRule: '',
+  cwe: { code: '', sent: '', busy: false, result: null },
   draft: null, draftNote: '',
   admin: false, shared: [], isPublic: '',
   members: [], temp: null, done: '' });   // 회원 관리, 안내 문구   // 관리자 메뉴 표시, 공개 글   // 임시 저장: 이어 쓸 저장본, 상태 문구   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
@@ -123,6 +124,7 @@ const clearScreen = () => {
   flushDraft(); knownUser = false; s.admin = false; s.shared = []; s.members = []; s.temp = null;
   s.posts = []; s.post = null; s.form = {}; s.apis = []; s.events = []; s.rules = []; s.options = null;
   s.draft = null; s.draftNote = ''; s.notice = ''; s.view = 'login';
+  s.cwe = { code: '', sent: '', busy: false, result: null };   // 공용 기기에 소스가 남지 않게
 };
 const autoLogout = async () => {
   clearScreen();
@@ -211,6 +213,7 @@ const route = run(async () => {
   }
   else if (name === 'audit') { await auditLoad(true); s.view = 'audit'; }   // 접속 기록: 서버의 GET /api/admin/audit (ADMIN 만 허용)
   else if (name === 'security') { s.events = await api('GET', '/api/admin/security/events'); s.view = 'security'; }
+  else if (name === 'cwe') { s.view = 'cwe'; }
   else if (name === 'rules') { s.rules = await api('GET', '/api/admin/security/rules'); s.view = 'rules'; }
   else if (name === 'settings') { s.view = 'settings'; }   // 서버 호출이 없는 화면
   else if (name === 'edit' || name === 'post') {
@@ -604,9 +607,60 @@ const auditView = () => {
   return kids;
 };
 
+// ---- 보안: CWE 점검 (POST /api/admin/cwe, ADMIN 전용) ----
+// CWE 번호별 [원인, 수정 방법]. 없는 번호는 규칙의 영문 설명만 표시
+const CWE_HELP = {
+  'CWE-89': ['입력값이 SQL 문장에 그대로 붙습니다.', '바인드 변수 사용: WHERE ID = ? (MyBatis 는 #{id})'],
+  'CWE-78': ['입력값이 OS 명령에 들어갑니다.', '명령 실행을 없애거나, 허용 목록 값만 인자로 분리해 전달'],
+  'CWE-22': ['입력값으로 파일 경로를 만듭니다.', 'normalize() 후 기준 폴더 startsWith 확인'],
+  'CWE-79': ['입력값이 그대로 응답에 출력됩니다.', '출력 위치에 맞게 이스케이프'],
+  'CWE-798': ['비밀값이 소스에 적혀 있습니다.', '환경 변수나 비밀 저장소에서 읽고, 노출된 값은 교체'],
+  'CWE-327': ['취약한 암호 방식입니다.', 'AES/GCM/NoPadding 사용'],
+  'CWE-328': ['취약한 해시입니다.', 'SHA-256 이상, 비밀번호는 bcrypt'],
+  'CWE-330': ['예측 가능한 난수입니다.', 'SecureRandom 사용'],
+  'CWE-209': ['오류 내부 정보가 노출될 수 있습니다.', 'log.error("...", e) 로 남기고 사용자에게는 일반 문구'],
+  'CWE-611': ['XML 외부 개체를 허용할 수 있습니다.', 'DTD 와 외부 개체 비활성화'],
+  'CWE-918': ['입력값 주소로 서버가 요청을 보냅니다.', '허용 호스트 목록으로 제한'],
+  'CWE-502': ['신뢰할 수 없는 데이터를 역직렬화합니다.', 'JSON 과 고정 타입 사용']
+};
+const cweRun = run(async () => {
+  const c = s.cwe;
+  if (c.busy) return;
+  if (!c.code.trim()) throw new Error('자바 코드를 붙여넣으세요');
+  c.busy = true; c.result = null;
+  try { c.sent = c.code; c.result = await api('POST', '/api/admin/cwe', { code: c.sent }); }
+  finally { c.busy = false; }
+});
+const cweItem = (f, lines) => {
+  const help = CWE_HELP[f.cwe];
+  return h('section', { class: 'card' }, [
+    h('h2', f.line + '행 · ' + f.cwe),
+    h('pre', { class: 'cwe-line' }, (lines[f.line - 1] || '').trim()),
+    help ? h('p', '원인: ' + help[0]) : null,
+    help ? h('p', '수정: ' + help[1]) : null,
+    h('p', { class: 'muted small' }, f.message)]);
+};
+const cweView = () => {
+  const c = s.cwe, r = c.result;
+  const kids = [secTabs(),
+    h('textarea', { class: 'cwe-code', placeholder: '자바 소스를 붙여넣으세요 (100KB 이하)', 'aria-label': '자바 소스', spellcheck: 'false',
+      autocapitalize: 'none', autocorrect: 'off', value: c.code, onInput: e => { c.code = e.target.value; } }),
+    button(c.busy ? '점검 중' : 'CWE 점검', cweRun, { class: 'primary block', disabled: c.busy })];
+  if (!r) return kids;
+  if (r.incomplete) kids.push(h('p', { class: 'error', role: 'alert' }, '코드 일부를 해석하지 못했습니다. 결과가 빠졌을 수 있으니 클래스 전체를 붙여넣으세요.'));
+  kids.push(h('p', { class: 'notice', role: 'status' }, '발견 ' + r.items.length + '건 (적용한 규칙 기준이며, 0건이 안전을 뜻하지는 않습니다)'));
+  const lines = c.sent.split('\n');
+  r.items.forEach(f => kids.push(cweItem(f, lines)));
+  kids.push(h('section', { class: 'card' }, [h('h2', '직접 확인할 것'),
+    h('p', '남의 데이터를 볼 수 없는지(권한·소유권)'),
+    h('p', 'MyBatis XML 의 ${} 사용'),
+    h('p', '필터·Security 설정, 라이브러리 취약점')]));
+  return kids;
+};
+
 // ---- 보안: 탐지 목록, 기준 조회·수정 ----
 const secTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '보안 메뉴' },
-  [['security', '탐지 목록'], ['rules', '기준'], ['audit', '접속 기록']].map(([key, label]) =>
+  [['security', '탐지 목록'], ['rules', '기준'], ['audit', '접속 기록'], ['cwe', 'CWE 점검']].map(([key, label]) =>
     h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.view === key), onClick: () => go('#' + key) }, label)));
 const eventItem = e => h('section', { class: 'card' }, [
   h('h2', e.name + ' · ' + e.count + '회 (기준 ' + e.threshold + '회)'),
@@ -692,6 +746,7 @@ const views = {
   apiform: () => apiForm(),
   apidetail: () => apiDetailView(),
   audit: () => auditView(),
+  cwe: () => cweView(),
   apis: () => {
     const shown = s.filter ? s.apis.filter(a => a.status === s.filter) : s.apis;
     return [s.notice ? h('p', { class: 'notice', role: 'status' }, s.notice) : null, filterChips(), ...shown.map(apiItem),
@@ -711,9 +766,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' ? 'security' : v === 'members' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {

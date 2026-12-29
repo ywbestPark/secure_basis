@@ -1,0 +1,17 @@
+rules:
+  - id: hardcoded-password
+    languages: [java]
+    severity: ERROR
+    message: Hard-coded password or secret
+    metadata: { cwe: "CWE-798" }
+    patterns:
+      - pattern: String $NAME = "...";
+      - metavariable-regex:
+          metavariable: $NAME
+          regex: (?i).*(password|passwd|secret|apikey|api_key).*
+  - id: print-stack-trace
+    languages: [java]
+    severity: WARNING
+    message: printStackTrace exposes internal details
+    metadata: { cwe: "CWE-209" }
+    pattern: $E.printStackTrace()
