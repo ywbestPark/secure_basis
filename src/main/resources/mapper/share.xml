@@ -3,15 +3,17 @@
 <mapper namespace="share">
   <!-- 공개 글: 조건 PUBLIC_YN = 'Y' 는 항상 고정 -->
   <select id="list" resultType="com.example.app.board.PostRow">
-    SELECT POST_ID AS "postId", TITLE AS "title",
+    SELECT POST_ID AS "postId", TITLE AS "title", CATEGORY_CD AS "categoryCd",
            TO_CHAR(CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
-      FROM BOARD_POST WHERE DEL_YN = 'N' AND PUBLIC_YN = 'Y'
+      FROM BOARD_POST WHERE DEL_YN = 'N' AND PUBLIC_YN = 'Y' AND EXISTS (SELECT 1 FROM COM_CODE c WHERE c.GRP_ID = 'BOARD_CATE' AND c.CODE = BOARD_POST.CATEGORY_CD AND c.ATTR1 = 'Y')
+       <if test="category != ''">AND CATEGORY_CD = #{category}</if>
      ORDER BY POST_ID DESC OFFSET #{offset} ROWS FETCH NEXT 20 ROWS ONLY
   </select>
   <select id="one" resultType="com.example.app.board.PostRow">
-    SELECT POST_ID AS "postId", TITLE AS "title", CONTENT AS "content",
+    SELECT POST_ID AS "postId", TITLE AS "title", CONTENT AS "content", CATEGORY_CD AS "categoryCd",
            TO_CHAR(CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
       FROM BOARD_POST WHERE DEL_YN = 'N' AND PUBLIC_YN = 'Y' AND POST_ID = #{id}
+       AND EXISTS (SELECT 1 FROM COM_CODE c WHERE c.GRP_ID = 'BOARD_CATE' AND c.CODE = BOARD_POST.CATEGORY_CD AND c.ATTR1 = 'Y')
   </select>
   <!-- 공개 설정: 본인 글만 -->
   <select id="state" resultType="string">
@@ -19,5 +21,9 @@
   </select>
   <update id="setState">
     UPDATE BOARD_POST SET PUBLIC_YN = #{publicYn} WHERE DEL_YN = 'N' AND POST_ID = #{id} AND OWNER_ID = #{userId}
+       AND (#{publicYn} = 'N' OR EXISTS (SELECT 1 FROM COM_CODE c WHERE c.GRP_ID = 'BOARD_CATE' AND c.CODE = BOARD_POST.CATEGORY_CD AND c.ATTR1 = 'Y'))
+  </update>
+  <update id="privatize">
+    UPDATE BOARD_POST SET PUBLIC_YN = 'N' WHERE POST_ID = #{id} AND NOT EXISTS (SELECT 1 FROM COM_CODE c WHERE c.GRP_ID = 'BOARD_CATE' AND c.CODE = BOARD_POST.CATEGORY_CD AND c.ATTR1 = 'Y')
   </update>
 </mapper>

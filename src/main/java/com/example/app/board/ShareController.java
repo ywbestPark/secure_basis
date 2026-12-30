@@ -15,9 +15,13 @@ public class ShareController {
     private final CommonDao dao;
     public ShareController(CommonDao dao) { this.dao = dao; }
 
+    @GetMapping("/categories")
+    public List<Map<String, Object>> categories() { return dao.selectListNoScope("apiadmin.categories", Map.of()); }
+
     @GetMapping("/shared/posts")
-    public List<PostRow> list(@RequestParam(defaultValue = "0") int page) {
-        return dao.selectListNoScope("share.list", Map.of("offset", Math.min(Math.max(page, 0), 10000) * 20));
+    public List<PostRow> list(@RequestParam(defaultValue = "0") int page,
+                              @RequestParam(defaultValue = "") String category) {
+        return dao.selectListNoScope("share.list", Map.of("offset", Math.min(Math.max(page, 0), 10000) * 20, "category", category));
     }
     @GetMapping("/shared/posts/{id}")
     public PostRow one(@PathVariable long id) {

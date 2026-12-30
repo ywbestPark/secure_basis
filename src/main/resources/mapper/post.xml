@@ -18,25 +18,26 @@
     </choose>
   </sql>
   <select id="list" resultType="com.example.app.board.PostRow">
-    SELECT t.POST_ID AS "postId", t.TITLE AS "title", t.OWNER_ID AS "ownerId",
+    SELECT t.POST_ID AS "postId", t.TITLE AS "title", t.OWNER_ID AS "ownerId", t.CATEGORY_CD AS "categoryCd",
            TO_CHAR(t.CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
       FROM BOARD_POST t WHERE t.DEL_YN = 'N'
+      <if test="categoryCd != null">AND t.CATEGORY_CD = #{categoryCd}</if>
       <include refid="readScope"/>
      ORDER BY t.POST_ID DESC OFFSET #{offset} ROWS FETCH NEXT 20 ROWS ONLY
   </select>
   <select id="one" resultType="com.example.app.board.PostRow">
-    SELECT t.POST_ID AS "postId", t.TITLE AS "title", t.CONTENT AS "content", t.OWNER_ID AS "ownerId",
+    SELECT t.POST_ID AS "postId", t.TITLE AS "title", t.CONTENT AS "content", t.OWNER_ID AS "ownerId", t.CATEGORY_CD AS "categoryCd",
            TO_CHAR(t.CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
       FROM BOARD_POST t WHERE t.DEL_YN = 'N' AND t.POST_ID = #{postId}
       <include refid="readScope"/>
   </select>
   <insert id="insert" useGeneratedKeys="true" keyProperty="postId" keyColumn="POST_ID">
-    INSERT INTO BOARD_POST (OWNER_ID, DEPT_ID, TITLE, CONTENT)
-    VALUES (#{common.scope.userId}, #{common.scope.deptId,jdbcType=VARCHAR}, #{title}, #{content,jdbcType=CLOB})
+    INSERT INTO BOARD_POST (OWNER_ID, DEPT_ID, TITLE, CONTENT, CATEGORY_CD)
+    VALUES (#{common.scope.userId}, #{common.scope.deptId,jdbcType=VARCHAR}, #{title}, #{content,jdbcType=CLOB}, #{categoryCd})
   </insert>
   <update id="update">
     UPDATE BOARD_POST t SET TITLE = #{title}, CONTENT = #{content,jdbcType=CLOB},
-           UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)
+           UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP)<if test="categoryCd != null">, CATEGORY_CD = #{categoryCd}</if>
      WHERE t.DEL_YN = 'N' AND t.POST_ID = #{postId}
      <include refid="writeScope"/>
   </update>

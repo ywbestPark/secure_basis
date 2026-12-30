@@ -200,3 +200,14 @@ input, textarea {
 .cwe-code { display: block; width: 100%; min-height: 240px; margin: 0 0 8px; font: 16px/1.4 monospace; white-space: pre; }
 .cwe-line { overflow-x: auto; padding: 8px; border: 1px solid var(--border); border-radius: var(--radius); }
 .cwe-code + button.block { margin-bottom: 12px; }   /* 결과 박스와 간격 */
+
+/* pickbox: 누르면 바로 적용되는 선택 목록 */
+.pickbox { margin: 0 0 12px; }
+.pickbox > button { display: block; width: 100%; min-height: 48px; text-align: left; }   /* 입력칸과 같은 폭·높이 */
+.pickbox-list {
+  max-height: 50vh; overflow-y: auto;   /* 항목이 많아도 화면 절반 안에서 스크롤 */
+  margin-top: 4px; padding: 4px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 10px;
+}
+.pickbox-list > button { display: block; width: 100%; text-align: left; background: transparent; border-color: transparent; color: var(--text); }
+.pickbox-list > button[aria-pressed="true"] { color: var(--primary); font-weight: 700; }

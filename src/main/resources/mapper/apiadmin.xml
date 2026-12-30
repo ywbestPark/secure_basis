@@ -96,4 +96,12 @@
      WHERE GRP_ID = #{group} AND CODE = #{code}
        AND EXISTS (SELECT 1 FROM COM_CODE_GRP g WHERE g.GRP_ID = COM_CODE.GRP_ID AND g.SYS_YN = 'N')
   </update>
+  <select id="categories" resultType="map">
+    SELECT CODE AS "code", CODE_NM AS "name", USE_YN AS "useYn", ATTR1 AS "attr1"
+      FROM COM_CODE WHERE GRP_ID = 'BOARD_CATE' ORDER BY SORT_NO, CODE
+  </select>
+  <select id="categoryOk" resultType="int">
+    SELECT COUNT(*) FROM COM_CODE c WHERE c.GRP_ID = 'BOARD_CATE' AND c.CODE = #{code}
+       AND (c.USE_YN = 'Y' OR EXISTS (SELECT 1 FROM BOARD_POST p WHERE p.POST_ID = #{postId} AND p.CATEGORY_CD = c.CODE))
+  </select>
 </mapper>

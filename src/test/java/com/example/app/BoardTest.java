@@ -78,6 +78,15 @@ class BoardTest {
         assertThat(call(A, HttpMethod.GET, url, null).getStatus()).isEqualTo(404);
     }
 
+    @Test @DisplayName("카테고리 저장·조회, 없는 코드는 거절")
+    void category() throws Exception {
+        String body = "{\"title\":\"cate-test\",\"content\":\"x\",\"categoryCd\":\"%s\"}";
+        assertThat(call(A, HttpMethod.POST, "/api/posts", body.formatted("HANDOVER")).getStatus()).isEqualTo(201);
+        assertThat(call(A, HttpMethod.POST, "/api/posts", body.formatted("NOPE")).getStatus()).isEqualTo(400);
+        assertThat(call(A, HttpMethod.GET, "/api/posts?category=HANDOVER", null).getContentAsString()).contains("cate-test");
+        assertThat(call(A, HttpMethod.GET, "/api/posts?category=KNOW", null).getContentAsString()).doesNotContain("cate-test");
+    }
+
     @Test @DisplayName("권한 조건 없는 SQL은 실행 거부")
     void guard() {
         SecurityContextHolder.getContext().setAuthentication(

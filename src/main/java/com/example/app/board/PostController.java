@@ -11,12 +11,13 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/posts")
 public class PostController {
-    public record Write(@NotBlank @Size(max = 200) String title, @NotBlank @Size(max = 100000) String content) {}
+    public record Write(@NotBlank @Size(max = 200) String title, @NotBlank @Size(max = 100000) String content, @Size(max = 30) String categoryCd) {}
     private final PostService service;
     public PostController(PostService service) { this.service = service; }
 
     @GetMapping
-    public List<PostRow> list(@RequestParam(defaultValue = "0") int page) { return service.list(page); }
+    public List<PostRow> list(@RequestParam(defaultValue = "0") int page,
+                              @RequestParam(required = false) String category) { return service.list(page, category); }
     @GetMapping("/{id}")
     public PostRow one(@PathVariable long id) { return service.one(id); }
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
