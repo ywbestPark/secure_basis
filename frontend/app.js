@@ -320,7 +320,10 @@ const togglePublic = run(async () => {
   s.isPublic = open ? 'Y' : 'N';
 });
 // ---- 게시판 카테고리(공통코드 BOARD_CATE) ----
-const loadCats = async () => { s.cats = await api('GET', '/api/categories'); };
+const loadCats = async () => {
+  s.cats = await api('GET', '/api/categories');
+  if (s.category && !s.cats.some(c => c.code === s.category && c.useYn === 'Y')) s.category = '';
+};
 const catOf = code => (s.cats || []).find(c => c.code === code) || {};
 const catName = code => catOf(code).name || code;
 const catQuery = () => (s.category ? '&category=' + encodeURIComponent(s.category) : '');
@@ -337,7 +340,7 @@ const pickBox = (key, label, value, items, onPick) => {
 window.addEventListener('hashchange', () => { s.openPick = ''; });   // 화면을 옮기면 닫음
 const catSelect = (value, onPick, all) => pickBox(all ? 'cat-filter' : 'cat-form', '카테고리', value,
   (all ? [['', '전체 카테고리']] : []).concat((s.cats || [])
-    .filter(c => all || c.useYn === 'Y' || c.code === value).map(c => [c.code, c.name])), onPick);
+    .filter(c => c.useYn === 'Y' || (!all && c.code === value)).map(c => [c.code, c.name])), onPick);
 const catFilter = () => catSelect(s.category || '', v => { s.category = v; s.page = 0; route(); }, true);
 const listTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '글 목록' },
   [['list', s.admin ? '전체 글' : '내 글'], ['shared', '공개 글']].map(([key, label]) =>
