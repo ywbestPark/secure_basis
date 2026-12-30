@@ -206,6 +206,7 @@ const route = run(async () => {
   else if (name === 'new') { s.form = { title: '', content: '' }; s.draft = readDraft(); s.view = 'edit'; }
   else if (name === 'shared') { s.shared = await api('GET', '/api/shared/posts?page=' + s.page); s.view = 'shared'; }
   else if (name === 'sread') { s.post = await api('GET', '/api/shared/posts/' + Number(id)); s.view = 'sread'; }
+  else if (name === 'codes') { s.codeNotice = ''; await codeLoad(); s.view = 'codes'; }
   else if (name === 'members') { await loadMembers(); s.view = 'members'; }
   else if (name === 'apis') {
     // API 관리 화면: 서버의 GET /api/admin/apis (ADMIN 역할만 허용)
@@ -691,7 +692,45 @@ const ruleItem = r => h('section', { class: 'card', key: r.id }, [
   h('p', { class: 'muted' }, r.updatedAt ? '마지막 수정 ' + kst(r.updatedAt) + ' · ' + r.updatedBy : '처음 설정 그대로'),
   button(s.savingRule === r.id ? '저장 중' : '저장', () => saveRule(r), { class: 'primary block', disabled: !!s.savingRule })]);
 
+// ---- 공통코드 관리(ADMIN). 들어올 때마다 DB에서 다시 읽어 바로 반영 ----
+const codeLoad = async () => {
+  s.codeData = await api('GET', '/api/admin/codes');
+  if (!s.codeGrp) s.codeGrp = 'BOARD_CATE';
+  s.codeNew = { code: '', name: '', sortNo: '', attr1: '', useYn: 'Y' };
+};
+const codeInput = (o, key, label, max, attrs) => h('label', {}, [label, h('input', Object.assign({ class: 'audit-input', value: o[key] == null ? '' : o[key],
+  maxlength: max, onInput: e => { o[key] = e.target.value; } }, attrs))]);
+const codeSave = (c, isNew) => run(async () => {
+  s.codeNotice = '';
+  if (!/^[A-Za-z0-9_]{1,30}$/.test(c.code)) throw new Error('코드는 영문·숫자·_ 1~30자입니다.');
+  if (!String(c.name).trim()) throw new Error('이름을 입력하세요.');
+  if (!/^[0-9]{1,4}$/.test(String(c.sortNo))) throw new Error('순서는 0~9999 숫자입니다.');
+  if (isNew && s.codeData.codes.some(x => x.group === s.codeGrp && x.code === c.code)) throw new Error('이미 있는 코드입니다.');
+  const url = '/api/admin/codes/' + s.codeGrp;
+  await api(isNew ? 'POST' : 'PUT', isNew ? url : url + '/' + c.code,
+    { code: c.code, name: c.name, sortNo: Number(c.sortNo), useYn: c.useYn, attr1: c.attr1 || '' });
+  await codeLoad(); s.codeNotice = '저장했습니다.';
+})();
+const codeCard = (c, isNew, locked) => h('section', { class: 'card', key: s.codeGrp + ':' + (isNew ? '+' : c.code) }, [
+  h('h2', isNew ? '새 코드' : c.code),
+  isNew ? codeInput(c, 'code', '코드(저장 후 변경 불가)', 30, { autocapitalize: 'characters' }) : null,
+  codeInput(c, 'name', '이름', 50, { disabled: locked }),
+  codeInput(c, 'sortNo', '순서', 4, { disabled: locked, inputmode: 'numeric' }),
+  codeInput(c, 'attr1', s.codeGrp === 'BOARD_CATE' ? '공개 허용(Y/N)' : '부가값(ATTR1)', 100, { disabled: locked }),
+  locked ? null : button(c.useYn === 'Y' ? '✓ 사용 중' : '사용 안 함', () => { c.useYn = c.useYn === 'Y' ? 'N' : 'Y'; }, { class: 'pick', 'aria-pressed': String(c.useYn === 'Y') }),
+  locked ? null : button(isNew ? '추가' : '저장', () => codeSave(c, isNew), { class: 'primary block' })]);
+const codesView = () => {
+  const g = s.codeData.groups.find(x => x.group === s.codeGrp) || s.codeData.groups[0];
+  const locked = g.sysYn === 'Y';
+  return [h('select', { class: 'audit-input', 'aria-label': '코드 그룹', value: g.group, onChange: e => { s.codeGrp = e.target.value; s.codeNotice = ''; } },
+      s.codeData.groups.map(x => h('option', { value: x.group, selected: x.group === g.group }, x.name + (x.sysYn === 'Y' ? ' (잠김)' : '')))),
+    s.codeNotice ? h('p', { class: 'notice', role: 'status' }, s.codeNotice) : null,
+    locked ? h('p', { class: 'muted' }, '보안 로직이 사용하는 코드라 조회만 됩니다.') : null,
+    ...s.codeData.codes.filter(c => c.group === g.group).map(c => codeCard(c, false, locked)),
+    locked ? null : codeCard(s.codeNew, true, false)];
+};
 const views = {
+  codes: () => codesView(),
   security: () => [secTabs(), ...s.events.map(eventItem),
     s.events.length ? null : h('p', { class: 'empty' }, '탐지된 기록이 없습니다.')],
   rules: () => [secTabs(), s.ruleNotice ? h('p', { class: 'notice', role: 'status' }, s.ruleNotice) : null,
@@ -757,6 +796,7 @@ const views = {
       h('div', { class: 'seg', role: 'group', 'aria-label': '화면 모드' }, Object.entries(THEMES).map(([k, label]) =>
         h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.theme === k), onClick: () => applyTheme(k) }, label)))]),
     s.admin ? h('section', { class: 'card' }, [h('h2', '회원'), button('회원 관리', () => go('#members'), { class: 'block' })]) : null,
+    s.admin ? h('section', { class: 'card' }, [h('h2', '공통코드'), button('공통코드 관리', () => go('#codes'), { class: 'block' })]) : null,
     h('section', { class: 'card' }, [h('h2', '비밀번호 변경'),
       field('input', 'current', { placeholder: '현재 비밀번호', 'aria-label': '현재 비밀번호', type: 'password', autocomplete: 'current-password' }),
       field('input', 'next', { placeholder: '새 비밀번호 (10자 이상)', 'aria-label': '새 비밀번호', type: 'password', autocomplete: 'new-password' }),
@@ -766,16 +806,16 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
+const TITLES = { codes: '공통코드', list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {
     left = button('‹ 목록', () => go('#list'), { class: 'ghost' });
     right = [button('수정', () => go('#edit-' + s.post.postId)), button('삭제', remove, { class: 'danger' })];
     if (s.isPublic) right.unshift(button(s.isPublic === 'Y' ? '공개 중' : '비공개', togglePublic));
-  } else if (v === 'members') {
+  } else if (v === 'members' || v === 'codes') {
     left = button('‹ 설정', () => go('#settings'), { class: 'ghost' });
   } else if (v === 'sread') {
     left = button('‹ 목록', () => go('#shared'), { class: 'ghost' });

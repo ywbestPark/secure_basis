@@ -78,4 +78,22 @@
          VALUES (#{id}, #{description}, SYS_EXTRACT_UTC(SYSTIMESTAMP))
   </update>
   <delete id="deleteDesc">DELETE FROM SEC_API_DESC WHERE API_ID = #{id}</delete>
+  <select id="codeGroups" resultType="map">
+    SELECT GRP_ID AS "group", GRP_NM AS "name", SYS_YN AS "sysYn" FROM COM_CODE_GRP ORDER BY SYS_YN, GRP_ID
+  </select>
+  <select id="codeAll" resultType="map">
+    SELECT GRP_ID AS "group", CODE AS "code", CODE_NM AS "name", SORT_NO AS "sortNo", USE_YN AS "useYn", ATTR1 AS "attr1"
+      FROM COM_CODE ORDER BY GRP_ID, SORT_NO, CODE
+  </select>
+  <select id="codeSys" resultType="string">SELECT SYS_YN FROM COM_CODE_GRP WHERE GRP_ID = #{group}</select>
+  <insert id="codeInsert">
+    INSERT INTO COM_CODE (GRP_ID, CODE, CODE_NM, SORT_NO, USE_YN, ATTR1)
+    VALUES (#{group}, #{code}, #{name}, #{sortNo}, #{useYn}, #{attr1,jdbcType=VARCHAR})
+  </insert>
+  <!-- SYS_YN 조건: 서버 검사를 빠뜨려도 보안 코드는 수정되지 않게 이중 방어 -->
+  <update id="codeUpdate">
+    UPDATE COM_CODE SET CODE_NM = #{name}, SORT_NO = #{sortNo}, USE_YN = #{useYn}, ATTR1 = #{attr1,jdbcType=VARCHAR}
+     WHERE GRP_ID = #{group} AND CODE = #{code}
+       AND EXISTS (SELECT 1 FROM COM_CODE_GRP g WHERE g.GRP_ID = COM_CODE.GRP_ID AND g.SYS_YN = 'N')
+  </update>
 </mapper>
