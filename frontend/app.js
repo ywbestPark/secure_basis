@@ -316,37 +316,36 @@ const loadMembers = async () => {
 };
 const memberUrl = m => '/api/admin/members/' + encodeURIComponent(m.userId);
 const approve = m => run(async () => {
-  if (m.pick === 'ADMIN' && !confirm('모든 글과 회원·보안 관리 권한을 줍니다. 계속할까요?')) return;
+  if (m.pick === 'ADMIN' && !confirm(t('m.adminConfirm'))) return;
   await api('PUT', memberUrl(m), { status: 'ACTIVE', role: m.pick }); await loadMembers();
 });
 const stopMember = m => run(async () => {
-  if (!confirm('이 계정을 정지할까요?')) return;
+  if (!confirm(t('m.stopConfirm'))) return;
   await api('PUT', memberUrl(m), { status: 'STOP' }); await loadMembers();
 });
 const rejectMember = m => run(async () => {
-  if (!confirm('가입 요청을 삭제할까요?')) return;
+  if (!confirm(t('m.rejectConfirm'))) return;
   await api('DELETE', memberUrl(m)); await loadMembers();
 });
 const resetPassword = m => run(async () => {
-  if (!confirm('임시 비밀번호를 발급할까요? 기존 비밀번호는 못 씁니다.')) return;
+  if (!confirm(t('m.tempConfirm'))) return;
   s.temp = { id: m.userId, password: (await api('POST', memberUrl(m) + '/password')).password };
 });
 const changePassword = run(async () => {
   await api('POST', '/api/auth/password', { current: s.form.current, next: s.form.next });
   clearScreen(); s.error = t('pw.done');
 });
-const STATUS_NAMES = { PENDING: '승인 대기', ACTIVE: '사용 중', STOP: '정지' };
 const memberCard = m => h('section', { class: 'card' }, [
   h('h2', m.email || m.userId),
-  h('p', { class: 'muted' }, (STATUS_NAMES[m.status] || m.status) + ' · ' + m.userId),
-  m.userId === store.get('uid') ? h('p', { class: 'muted' }, '본인 계정') : [
-    h('div', { class: 'seg', role: 'group', 'aria-label': '역할' }, ['MEMBER', 'ADMIN'].map(r =>
+  h('p', { class: 'muted' }, t('m.' + m.status) + ' · ' + m.userId),
+  m.userId === store.get('uid') ? h('p', { class: 'muted' }, t('m.self')) : [
+    h('div', { class: 'seg', role: 'group', 'aria-label': t('m.role') }, ['MEMBER', 'ADMIN'].map(r =>
       h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(m.pick === r), onClick: () => { m.pick = r; } }, r))),
-    button(m.status === 'ACTIVE' ? '역할 저장' : '승인', approve(m), { class: 'primary block' }),
-    m.status === 'PENDING' ? button('거절', rejectMember(m), { class: 'danger block' }) : null,
-    m.status === 'ACTIVE' ? button('정지', stopMember(m), { class: 'danger block' }) : null,
-    m.status !== 'PENDING' && !m.email ? button('임시 비밀번호', resetPassword(m), { class: 'block' }) : null,
-    s.temp && s.temp.id === m.userId ? h('p', { role: 'status' }, '임시 비밀번호(지금만 표시): ' + s.temp.password) : null]]);
+    button(m.status === 'ACTIVE' ? t('m.saveRole') : t('m.approve'), approve(m), { class: 'primary block' }),
+    m.status === 'PENDING' ? button(t('m.reject'), rejectMember(m), { class: 'danger block' }) : null,
+    m.status === 'ACTIVE' ? button(t('m.stop'), stopMember(m), { class: 'danger block' }) : null,
+    m.status !== 'PENDING' && !m.email ? button(t('m.temp'), resetPassword(m), { class: 'block' }) : null,
+    s.temp && s.temp.id === m.userId ? h('p', { role: 'status' }, t('m.tempShown') + s.temp.password) : null]]);
 
 // ---- 글 공개 설정 ----
 const togglePublic = run(async () => {
@@ -765,31 +764,31 @@ const codeInput = (o, key, label, max, attrs) => h('label', {}, [label, h('input
   maxlength: max, onInput: e => { o[key] = e.target.value; } }, attrs))]);
 const codeSave = (c, isNew) => run(async () => {
   s.codeNotice = '';
-  if (!/^[A-Za-z0-9_]{1,30}$/.test(c.code)) throw new Error('코드는 영문·숫자·_ 1~30자입니다.');
-  if (!String(c.name).trim()) throw new Error('이름을 입력하세요.');
-  if (!/^[0-9]{1,4}$/.test(String(c.sortNo))) throw new Error('순서는 0~9999 숫자입니다.');
-  if (isNew && s.codeData.codes.some(x => x.group === s.codeGrp && x.code === c.code)) throw new Error('이미 있는 코드입니다.');
+  if (!/^[A-Za-z0-9_]{1,30}$/.test(c.code)) throw new Error(t('c.badCode'));
+  if (!String(c.name).trim()) throw new Error(t('c.needName'));
+  if (!/^[0-9]{1,4}$/.test(String(c.sortNo))) throw new Error(t('c.badSort'));
+  if (isNew && s.codeData.codes.some(x => x.group === s.codeGrp && x.code === c.code)) throw new Error(t('c.exists'));
   const url = '/api/admin/codes/' + s.codeGrp;
   await api(isNew ? 'POST' : 'PUT', isNew ? url : url + '/' + c.code,
     { code: c.code, name: c.name, sortNo: Number(c.sortNo), useYn: c.useYn, attr1: c.attr1 || '' });
-  await codeLoad(); s.codeNotice = '저장했습니다.';
+  await codeLoad(); s.codeNotice = t('c.saved');
 })();
 const codeCard = (c, isNew, locked) => h('section', { class: 'card', key: s.codeGrp + ':' + (isNew ? '+' : c.code) }, [
-  h('h2', isNew ? '새 코드' : c.code),
-  isNew ? codeInput(c, 'code', '코드(저장 후 변경 불가)', 30, { autocapitalize: 'characters' }) : null,
-  codeInput(c, 'name', '이름', 50, { disabled: locked }),
-  codeInput(c, 'sortNo', '순서', 4, { disabled: locked, inputmode: 'numeric' }),
-  codeInput(c, 'attr1', s.codeGrp === 'BOARD_CATE' ? '공개 허용(Y/N)' : '부가값(ATTR1)', 100, { disabled: locked }),
-  locked ? null : button(c.useYn === 'Y' ? '✓ 사용 중' : '사용 안 함', () => { c.useYn = c.useYn === 'Y' ? 'N' : 'Y'; }, { class: 'pick', 'aria-pressed': String(c.useYn === 'Y') }),
-  locked ? null : button(isNew ? '추가' : '저장', () => codeSave(c, isNew), { class: 'primary block' })]);
+  h('h2', isNew ? t('c.new') : c.code),
+  isNew ? codeInput(c, 'code', t('c.code'), 30, { autocapitalize: 'characters' }) : null,
+  codeInput(c, 'name', t('c.name'), 50, { disabled: locked }),
+  codeInput(c, 'sortNo', t('c.sort'), 4, { disabled: locked, inputmode: 'numeric' }),
+  codeInput(c, 'attr1', s.codeGrp === 'BOARD_CATE' ? t('c.public') : t('c.attr'), 100, { disabled: locked }),
+  locked ? null : button(c.useYn === 'Y' ? t('c.inUse') : t('c.notUse'), () => { c.useYn = c.useYn === 'Y' ? 'N' : 'Y'; }, { class: 'pick', 'aria-pressed': String(c.useYn === 'Y') }),
+  locked ? null : button(isNew ? t('c.add') : t('btn.save'), () => codeSave(c, isNew), { class: 'primary block' })]);
 const codesView = () => {
   const g = s.codeData.groups.find(x => x.group === s.codeGrp) || s.codeData.groups[0];
   const locked = g.sysYn === 'Y';
-  return [pickBox('code-grp', '코드 그룹', g.group,
-      s.codeData.groups.map(x => [x.group, x.name + (x.sysYn === 'Y' ? ' (잠김)' : '')]),
+  return [pickBox('code-grp', t('c.group'), g.group,
+      s.codeData.groups.map(x => [x.group, x.name + (x.sysYn === 'Y' ? ' (' + t('c.locked') + ')' : '')]),
       v => { s.codeGrp = v; s.codeNotice = ''; }),
     s.codeNotice ? h('p', { class: 'notice', role: 'status' }, s.codeNotice) : null,
-    locked ? h('p', { class: 'muted' }, '보안 로직이 사용하는 코드라 조회만 됩니다.') : null,
+    locked ? h('p', { class: 'muted' }, t('c.lockedNote')) : null,
     ...s.codeData.codes.filter(c => c.group === g.group).map(c => codeCard(c, false, locked)),
     locked ? null : codeCard(s.codeNew, true, false)];
 };
@@ -964,9 +963,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { codes: '공통코드', list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
+const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', signup: '회원 가입' };
 // 회원 화면 제목만 사전 사용(관리 화면 제목은 TITLES 그대로)
-const TITLE_KEYS = { i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
+const TITLE_KEYS = { codes: 'set.codes', members: 'set.membersBtn', i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
 const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' || v === 'i18n' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
