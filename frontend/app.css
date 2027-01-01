@@ -211,3 +211,6 @@ input, textarea {
 }
 .pickbox-list > button { display: block; width: 100%; text-align: left; background: transparent; border-color: transparent; color: var(--text); }
 .pickbox-list > button[aria-pressed="true"] { color: var(--primary); font-weight: 700; }
+
+/* step28 다국어 관리: 글자 16px 이상이면 iOS 가 입력 시 화면을 확대하지 않음 */
+.i18n-input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; }
