@@ -900,7 +900,7 @@ const views = {
     field('input', 'password2', { placeholder: t('signup.password2'), 'aria-label': t('signup.password2'), type: 'password', autocomplete: 'new-password' }),
     s.done ? h('p', { role: 'status' }, s.done) : null,
     button(t('signup.submit'), signup, { class: 'primary block' }),
-    h('p', {}, h('a', { href: '/privacy.html' }, t('signup.privacy'))),
+    h('p', {}, h('a', { href: i18n.lang === 'ko' ? '/privacy.html' : '/privacy.en.html' }, t('signup.privacy'))),
     button(t('signup.back'), () => go('#list'), { class: 'ghost block' }),
     langSelect()])],
   members: () => s.members.map(memberCard),
