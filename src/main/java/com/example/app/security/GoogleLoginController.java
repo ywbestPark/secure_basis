@@ -43,7 +43,7 @@ public class GoogleLoginController {
     }
 
     @GetMapping("/start")
-    public ResponseEntity<Void> start() {
+    public ResponseEntity<Void> start(@RequestParam(required = false) String hl) {
         if (clientId.isBlank()) return ResponseEntity.notFound().build();
         var flow = new JwtService.Flow(random(), random(), random());
         String url = UriComponentsBuilder.fromUriString("https://accounts.google.com/o/oauth2/v2/auth")
@@ -52,6 +52,8 @@ public class GoogleLoginController {
                 .queryParam("state", flow.state()).queryParam("nonce", flow.nonce())
                 .queryParam("code_challenge", challenge(flow.verifier())).queryParam("code_challenge_method", "S256")
                 .queryParam("prompt", "select_account")   // 공용 기기에서 자동으로 로그인되지 않게
+                // 앱에서 고른 언어를 구글 화면에 전달. 형식(ko, en, zh-CN)이 아니면 보내지 않음
+                .queryParamIfPresent("hl", Optional.ofNullable(hl).filter(v -> v.matches("[a-z]{2,3}(-[A-Z]{2})?")))
                 .build().encode().toUriString();
         return ResponseEntity.status(302).location(URI.create(url))
                 .header(HttpHeaders.SET_COOKIE, cookie(jwt.createFlow(flow), Duration.ofMinutes(5))).build();

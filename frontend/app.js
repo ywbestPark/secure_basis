@@ -804,7 +804,7 @@ const views = {
     field('input', 'password', { placeholder: t('login.password'), 'aria-label': t('login.password'), type: 'password',
       autocomplete: 'current-password', enterkeyhint: 'go', onKeyup: e => { if (e.key === 'Enter') login(); } }),
     button(t('login.submit'), login, { class: 'primary block' }),
-    button(t('login.google'), () => { location.href = '/api/auth/google/start'; }, { class: 'block' }),
+    button(t('login.google'), () => { location.href = '/api/auth/google/start?hl=' + encodeURIComponent(i18n.lang.replace('_', '-')); }, { class: 'block' }),
     button(t('login.signup'), () => go('#signup'), { class: 'ghost block' }),
     langSelect()])],
   signup: () => [h('section', { class: 'auth' }, [
