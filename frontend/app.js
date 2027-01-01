@@ -139,7 +139,7 @@ const flushDraft = () => {
   clearTimeout(draftTimer);
   if (!dirty || s.view !== 'edit' || !draftKey()) return;
   const ok = store.set(draftKey(), JSON.stringify({ title: s.form.title || '', content: s.form.content || '', categoryCd: s.form.categoryCd, at: Date.now() }));
-  if (ok) { dirty = false; s.draftNote = '임시 저장됨'; } else s.draftNote = '임시 저장 실패';
+  if (ok) { dirty = false; s.draftNote = t('draft.saved'); } else s.draftNote = t('draft.failed');
 };
 const dropDraft = () => { clearTimeout(draftTimer); dirty = false; if (draftKey()) store.del(draftKey()); };
 const readDraft = () => {
@@ -289,7 +289,7 @@ const save = run(async () => {
   go('#post-' + target);
 });
 const remove = run(async () => {
-  if (!confirm('삭제할까요?')) return;
+  if (!confirm(t('confirm.delete'))) return;
   await api('DELETE', '/api/posts/' + s.post.postId); go('#list');
 });
 const logout = run(async () => {
@@ -332,7 +332,7 @@ const resetPassword = m => run(async () => {
 });
 const changePassword = run(async () => {
   await api('POST', '/api/auth/password', { current: s.form.current, next: s.form.next });
-  clearScreen(); s.error = '비밀번호를 바꿨습니다. 다시 로그인해 주세요.';
+  clearScreen(); s.error = t('pw.done');
 });
 const STATUS_NAMES = { PENDING: '승인 대기', ACTIVE: '사용 중', STOP: '정지' };
 const memberCard = m => h('section', { class: 'card' }, [
@@ -350,7 +350,7 @@ const memberCard = m => h('section', { class: 'card' }, [
 // ---- 글 공개 설정 ----
 const togglePublic = run(async () => {
   const open = s.isPublic !== 'Y';
-  if (open && !confirm('가입한 누구나 이 글을 읽을 수 있습니다. 서버 정보나 개인정보가 없는지 확인했나요?')) return;
+  if (open && !confirm(t('confirm.public'))) return;
   await api('PUT', '/api/admin/posts/' + s.post.postId + '/public', { open: open });
   s.isPublic = open ? 'Y' : 'N';
 });
@@ -360,7 +360,11 @@ const loadCats = async () => {
   if (s.category && !s.cats.some(c => c.code === s.category && c.useYn === 'Y')) s.category = '';
 };
 const catOf = code => (s.cats || []).find(c => c.code === code) || {};
-const catName = code => catOf(code).name || code;
+// 카테고리 이름: 한국어는 공통코드 이름이 원본(화면에서 바꾸면 바로 반영). 다른 언어는 DB → 파일 → 공통코드
+const catName = code => {
+  const key = 'code.BOARD_CATE.' + code;
+  return own(i18n.db, key) || (i18n.lang !== 'ko' && own(FILES[i18n.lang], key)) || catOf(code).name || code;
+};
 const catQuery = () => (s.category ? '&category=' + encodeURIComponent(s.category) : '');
 // 직접 만든 선택 목록: iOS 기본 선택 창은 '완료'를 눌러야 해서 대체. items = [[값, 이름], ...]
 const pickBox = (key, label, value, items, onPick) => {
@@ -373,12 +377,12 @@ const pickBox = (key, label, value, items, onPick) => {
       () => { s.openPick = ''; if (i[0] !== value) onPick(i[0]); }, { 'aria-pressed': String(i[0] === value) }))) : null]);
 };
 window.addEventListener('hashchange', () => { s.openPick = ''; });   // 화면을 옮기면 닫음
-const catSelect = (value, onPick, all) => pickBox(all ? 'cat-filter' : 'cat-form', '카테고리', value,
-  (all ? [['', '전체 카테고리']] : []).concat((s.cats || [])
-    .filter(c => c.useYn === 'Y' || (!all && c.code === value)).map(c => [c.code, c.name])), onPick);
+const catSelect = (value, onPick, all) => pickBox(all ? 'cat-filter' : 'cat-form', t('cat.label'), value,
+  (all ? [['', t('cat.all')]] : []).concat((s.cats || [])
+    .filter(c => c.useYn === 'Y' || (!all && c.code === value)).map(c => [c.code, catName(c.code)])), onPick);
 const catFilter = () => catSelect(s.category || '', v => { s.category = v; s.page = 0; route(); }, true);
-const listTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '글 목록' },
-  [['list', s.admin ? '전체 글' : '내 글'], ['shared', '공개 글']].map(([key, label]) =>
+const listTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': t('tabs.aria') },
+  [['list', s.admin ? t('list.all') : t('list.mine')], ['shared', t('list.shared')]].map(([key, label]) =>
     h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.view === key), onClick: () => { s.page = 0; go('#' + key); } }, label)));
 
 // ---- API 관리: 점검 ----
@@ -821,29 +825,29 @@ const views = {
   members: () => s.members.map(memberCard),
   shared: () => [listTabs(), catFilter(),
     ...s.shared.map(p => h('a', { class: 'item', href: '#sread-' + p.postId }, [h('b', p.title), h('small', catName(p.categoryCd) + ' · ' + kst(p.createdAt))])),
-    s.shared.length ? null : h('p', { class: 'empty' }, '공개된 글이 없습니다.'),
+    s.shared.length ? null : h('p', { class: 'empty' }, t('shared.empty')),
     (s.page > 0 || s.shared.length === 20) ? h('div', { class: 'pager' }, [
-      s.page > 0 ? button('이전', () => { s.page--; route(); }) : null,
-      s.shared.length === 20 ? button('다음', () => { s.page++; route(); }) : null]) : null],
+      s.page > 0 ? button(t('page.prev'), () => { s.page--; route(); }) : null,
+      s.shared.length === 20 ? button(t('page.next'), () => { s.page++; route(); }) : null]) : null],
   sread: () => views.read(),
   list: () => [listTabs(), catFilter(),
     ...s.posts.map(p => h('a', { class: 'item', href: '#post-' + p.postId }, [h('b', p.title), h('small', catName(p.categoryCd) + ' · ' + kst(p.createdAt))])),
-    s.posts.length ? null : h('p', { class: 'empty' }, '글이 없습니다. 아래 새 글 버튼으로 첫 글을 써 보세요.'),
+    s.posts.length ? null : h('p', { class: 'empty' }, t('list.empty')),
     (s.page > 0 || s.posts.length === 20) ? h('div', { class: 'pager' }, [
-      s.page > 0 ? button('이전', () => { s.page--; route(); }) : null,
-      s.posts.length === 20 ? button('다음', () => { s.page++; route(); }) : null]) : null],
+      s.page > 0 ? button(t('page.prev'), () => { s.page--; route(); }) : null,
+      s.posts.length === 20 ? button(t('page.next'), () => { s.page++; route(); }) : null]) : null],
   read: () => [h('article', { class: 'post' }, [
     h('h2', { class: 'post-title' }, s.post.title), h('small', catName(s.post.categoryCd) + ' · ' + kst(s.post.createdAt)),
     h('div', { class: 'md', innerHTML: markdown(s.post.content) })])],
   edit: () => s.draft ? [h('section', { class: 'card' }, [
-    h('h2', '임시 저장된 글이 있습니다'),
-    h('p', { class: 'muted' }, kst(s.draft.at) + ' · ' + (s.draft.title || '제목 없음')),
-    button('이어서 쓰기', () => { s.form.title = s.draft.title; s.form.content = s.draft.content; if (s.draft.categoryCd) s.form.categoryCd = s.draft.categoryCd; s.draft = null; }, { class: 'primary block' }),
-    button('버리기', () => { dropDraft(); s.draft = null; }, { class: 'danger block' })])] : [
+    h('h2', t('draft.found')),
+    h('p', { class: 'muted' }, kst(s.draft.at) + ' · ' + (s.draft.title || t('draft.untitled'))),
+    button(t('draft.resume'), () => { s.form.title = s.draft.title; s.form.content = s.draft.content; if (s.draft.categoryCd) s.form.categoryCd = s.draft.categoryCd; s.draft = null; }, { class: 'primary block' }),
+    button(t('draft.discard'), () => { dropDraft(); s.draft = null; }, { class: 'danger block' })])] : [
     s.draftNote ? h('p', { class: 'muted', role: 'status' }, s.draftNote) : null,
     catSelect(s.form.categoryCd, v => { s.form.categoryCd = v; }),
-    field('input', 'title', { placeholder: '제목', 'aria-label': '제목', maxlength: 200, class: 'title-input' }),
-    field('textarea', 'content', { placeholder: '마크다운으로 작성', 'aria-label': '내용', maxlength: 100000, class: 'body-input' })],
+    field('input', 'title', { placeholder: t('edit.title'), 'aria-label': t('edit.title'), maxlength: 200, class: 'title-input' }),
+    field('textarea', 'content', { placeholder: t('edit.markdown'), 'aria-label': t('edit.content'), maxlength: 100000, class: 'body-input' })],
   apiform: () => apiForm(),
   apidetail: () => apiDetailView(),
   audit: () => auditView(),
@@ -855,17 +859,17 @@ const views = {
   },
   settings: () => [
     h('section', { class: 'card' }, [h('h2', t('lang.label')), langSelect()]),
-    h('section', { class: 'card' }, [h('h2', '화면 모드'),
-      h('div', { class: 'seg', role: 'group', 'aria-label': '화면 모드' }, Object.entries(THEMES).map(([k, label]) =>
-        h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.theme === k), onClick: () => applyTheme(k) }, label)))]),
-    s.admin ? h('section', { class: 'card' }, [h('h2', '회원'), button('회원 관리', () => go('#members'), { class: 'block' })]) : null,
-    s.admin ? h('section', { class: 'card' }, [h('h2', '공통코드'), button('공통코드 관리', () => go('#codes'), { class: 'block' })]) : null,
-    h('section', { class: 'card' }, [h('h2', '비밀번호 변경'),
-      field('input', 'current', { placeholder: '현재 비밀번호', 'aria-label': '현재 비밀번호', type: 'password', autocomplete: 'current-password' }),
-      field('input', 'next', { placeholder: '새 비밀번호 (10자 이상)', 'aria-label': '새 비밀번호', type: 'password', autocomplete: 'new-password' }),
-      button('변경', changePassword, { class: 'block' })]),
-    h('section', { class: 'card' }, [h('h2', '계정'), button('로그아웃', logout, { class: 'danger block' })]),
-    h('p', { class: 'ver' }, '화면 버전 ' + VERSION)]
+    h('section', { class: 'card' }, [h('h2', t('theme.label')),
+      h('div', { class: 'seg', role: 'group', 'aria-label': t('theme.label') }, Object.keys(THEMES).map(k =>
+        h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.theme === k), onClick: () => applyTheme(k) }, t('theme.' + k))))]),
+    s.admin ? h('section', { class: 'card' }, [h('h2', t('set.members')), button(t('set.membersBtn'), () => go('#members'), { class: 'block' })]) : null,
+    s.admin ? h('section', { class: 'card' }, [h('h2', t('set.codes')), button(t('set.codesBtn'), () => go('#codes'), { class: 'block' })]) : null,
+    h('section', { class: 'card' }, [h('h2', t('pw.title')),
+      field('input', 'current', { placeholder: t('pw.current'), 'aria-label': t('pw.current'), type: 'password', autocomplete: 'current-password' }),
+      field('input', 'next', { placeholder: t('pw.next'), 'aria-label': t('pw.nextLabel'), type: 'password', autocomplete: 'new-password' }),
+      button(t('pw.submit'), changePassword, { class: 'block' })]),
+    h('section', { class: 'card' }, [h('h2', t('account.title')), button(t('account.logout'), logout, { class: 'danger block' })]),
+    h('p', { class: 'ver' }, t('app.version', VERSION))]
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
