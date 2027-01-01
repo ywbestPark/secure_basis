@@ -820,63 +820,65 @@ const i18nSave = run(async () => {
   const m = s.i18nm, src = i18nSource(), keys = Object.keys(m.edit);
   if (!keys.length || s.saving) return;
   const bad = keys.filter(k => m.edit[k] && holes(m.edit[k]) !== holes(src[k] || ''));
-  if (bad.length) throw new Error('{0} 자리표시자가 원문과 다릅니다: ' + bad.join(', '));
+  if (bad.length) throw new Error(t('i18n.holes', bad.join(', ')));
   s.saving = true;
   try {
     const r = await api('PUT', '/api/admin/i18n/' + m.lang, m.edit);
     await i18nLoad(m.lang);
-    s.i18nm.msg = '저장 ' + r.saved + '건, 삭제 ' + r.deleted + '건';
+    s.i18nm.msg = t('i18n.saved', r.saved) + ' · ' + t('i18n.deleted', r.deleted);
     if (m.lang === i18n.lang) setLang(i18n.lang);   // 지금 보는 언어면 바로 반영
   } finally { s.saving = false; }
 });
 const i18nPick = lang => {
-  if (Object.keys(s.i18nm.edit).length && !confirm('저장하지 않은 변경을 버릴까요?')) return;
+  if (Object.keys(s.i18nm.edit).length && !confirm(t('i18n.discard'))) return;
   run(async () => { await i18nLoad(lang); })();
 };
-// 미번역 원문을 JSON으로 꺼냄 → 번역해서 같은 칸에 붙여 넣고 가져오기
+// DB에 없는 항목을 JSON으로 꺼냄. 값은 지금 화면에 쓰는 파일 번역, 없으면 한국어 원문
 const i18nExport = () => {
   const src = i18nSource(), out = {};
-  Object.keys(src).filter(i18nMissing).forEach(k => { out[k] = src[k]; });
+  Object.keys(src).filter(k => !own(s.i18nm.db, k)).forEach(k => { out[k] = i18nFile(k) || src[k]; });
   s.i18nm.json = JSON.stringify(out, null, 2);
-  s.i18nm.msg = '미번역 ' + Object.keys(out).length + '건의 원문을 꺼냈습니다.';
+  s.i18nm.msg = t('i18n.exported', Object.keys(out).length);
 };
 // 가져오기는 입력칸에만 반영: 눈으로 확인한 뒤 [저장]
 const i18nImport = run(async () => {
   let data = null;
   try { data = JSON.parse(s.i18nm.json); } catch (e) { /* 아래에서 안내 */ }
-  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('JSON 형식이 아닙니다. {"키": "번역"} 모양이어야 합니다.');
+  if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error(t('i18n.badJson'));
   const src = i18nSource();
   let n = 0, skip = 0;
   Object.keys(data).forEach(k => {
     if (Object.prototype.hasOwnProperty.call(src, k) && typeof data[k] === 'string') { i18nSet(k, data[k]); n++; } else skip++;
   });
-  s.i18nm.msg = n + '건 가져옴, 모르는 키 ' + skip + '건 제외. 확인 후 저장하세요.';
+  s.i18nm.msg = t('i18n.imported', n) + ' · ' + t('i18n.skipped', skip);
 });
 const i18nRow = (key, source) => {
   const m = s.i18nm;
   const value = Object.prototype.hasOwnProperty.call(m.edit, key) ? m.edit[key] : own(m.db, key);
   return h('section', { class: 'card', key: key }, [
-    h('p', { class: 'muted small' }, key + (own(m.db, key) ? ' · DB' : i18nFile(key) ? ' · 파일' : ' · 미번역')),
+    h('p', { class: 'muted small' }, key + (own(m.db, key) ? ' · DB' : ' · ' + (i18nFile(key) ? t('i18n.stFile') : t('i18n.stNone')))),
     h('p', {}, source),
     h('textarea', { class: 'i18n-input', rows: 2, maxlength: 1000, 'aria-label': key, value: value,
-      placeholder: i18nFile(key) || '번역 입력', onInput: e => i18nSet(key, e.target.value) })]);
+      placeholder: i18nFile(key) || t('i18n.input'), onInput: e => i18nSet(key, e.target.value) })]);
 };
 const i18nView = () => {
   const m = s.i18nm, src = i18nSource(), q = m.q.trim().toLowerCase();
-  const keys = Object.keys(src).filter(k => (!m.missing || i18nMissing(k))
+  const keys = Object.keys(src).filter(k => (!m.missing || !own(m.db, k))
     && (!q || (k + ' ' + src[k]).toLowerCase().indexOf(q) >= 0));
   const count = Object.keys(m.edit).length;
-  return [pickBox('i18n-lang', '번역 언어', m.lang, m.langs.map(c => [c.code, c.name + (c.useYn === 'Y' ? '' : ' (중지)')]), i18nPick),
+  return [pickBox('i18n-lang', t('i18n.target'), m.lang, m.langs.map(c => [c.code, c.name + (c.useYn === 'Y' ? '' : ' (' + t('i18n.off') + ')')]), i18nPick),
     m.msg ? h('p', { class: 'notice', role: 'status' }, m.msg) : null,
-    h('p', { class: 'muted' }, '전체 ' + Object.keys(src).length + '건 · 미번역 ' + Object.keys(src).filter(i18nMissing).length + '건. 빈칸으로 저장하면 DB 번역을 지웁니다.'),
-    h('div', { class: 'chips' }, [h('button', { type: 'button', class: 'chip', 'aria-pressed': String(m.missing), onClick: () => { m.missing = !m.missing; } }, '미번역만')]),
-    h('input', { class: 'audit-input', placeholder: '키 또는 원문 검색', 'aria-label': '검색', value: m.q, onInput: e => { m.q = e.target.value; } }),
-    h('section', { class: 'card' }, [h('h2', 'JSON 일괄 등록'),
+    h('p', { class: 'muted' }, [t('i18n.total', Object.keys(src).length), t('i18n.noDb', Object.keys(src).filter(k => !own(m.db, k)).length),
+      t('i18n.none', Object.keys(src).filter(i18nMissing).length)].join(' · ')),
+    h('p', { class: 'muted small' }, t('i18n.help')),
+    h('div', { class: 'chips' }, [h('button', { type: 'button', class: 'chip', 'aria-pressed': String(m.missing), onClick: () => { m.missing = !m.missing; } }, t('i18n.onlyNoDb'))]),
+    h('input', { class: 'audit-input', placeholder: t('i18n.search'), 'aria-label': t('i18n.search'), value: m.q, onInput: e => { m.q = e.target.value; } }),
+    h('section', { class: 'card' }, [h('h2', t('i18n.bulk')),
       h('textarea', { class: 'i18n-input', rows: 6, 'aria-label': 'JSON', value: m.json, placeholder: '{"btn.save": "Save"}', onInput: e => { m.json = e.target.value; } }),
-      button('미번역 원문 꺼내기', i18nExport, { class: 'block' }), button('가져오기', i18nImport, { class: 'block' })]),
+      button(t('i18n.export'), i18nExport, { class: 'block' }), button(t('i18n.import'), i18nImport, { class: 'block' })]),
     ...keys.map(k => i18nRow(k, src[k])),
-    keys.length ? null : h('p', { class: 'empty' }, '해당하는 항목이 없습니다.'),
-    button(s.saving ? '저장 중' : '변경 ' + count + '건 저장', i18nSave, { class: 'primary block', disabled: !count || s.saving })];
+    keys.length ? null : h('p', { class: 'empty' }, t('i18n.empty')),
+    button(s.saving ? t('i18n.saving') : t('i18n.save', count), i18nSave, { class: 'primary block', disabled: !count || s.saving })];
 };
 
 const views = {
@@ -952,7 +954,7 @@ const views = {
         h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.theme === k), onClick: () => applyTheme(k) }, t('theme.' + k))))]),
     s.admin ? h('section', { class: 'card' }, [h('h2', t('set.members')), button(t('set.membersBtn'), () => go('#members'), { class: 'block' })]) : null,
     s.admin ? h('section', { class: 'card' }, [h('h2', t('set.codes')), button(t('set.codesBtn'), () => go('#codes'), { class: 'block' })]) : null,
-    s.admin ? h('section', { class: 'card' }, [h('h2', '다국어'), button('다국어 관리', () => go('#i18n'), { class: 'block' })]) : null,
+    s.admin ? h('section', { class: 'card' }, [h('h2', t('i18n.title')), button(t('i18n.open'), () => go('#i18n'), { class: 'block' })]) : null,
     h('section', { class: 'card' }, [h('h2', t('pw.title')),
       field('input', 'current', { placeholder: t('pw.current'), 'aria-label': t('pw.current'), type: 'password', autocomplete: 'current-password' }),
       field('input', 'next', { placeholder: t('pw.next'), 'aria-label': t('pw.nextLabel'), type: 'password', autocomplete: 'new-password' }),
@@ -962,9 +964,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { i18n: '다국어 관리', codes: '공통코드', list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
+const TITLES = { codes: '공통코드', list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
 // 회원 화면 제목만 사전 사용(관리 화면 제목은 TITLES 그대로)
-const TITLE_KEYS = { list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
+const TITLE_KEYS = { i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
 const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' || v === 'i18n' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
