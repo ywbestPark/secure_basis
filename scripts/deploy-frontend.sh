@@ -33,7 +33,7 @@ diff -rq "$ROOT/dist" "$DST" | grep "^Only in $DST" || true
 # 5) 확인: 실제로 서비스되는 index.html 에 새 버전이 들어 있고, 각 파일이 200 으로 나오는지
 SERVED=$(curl -s --resolve $HOST:443:127.0.0.1 "https://$HOST/")
 echo "$SERVED" | grep -q "v=$HASH" || { echo "[실패] 서버의 index.html 에 새 버전($HASH)이 없습니다."; exit 1; }
-for p in "/app.js?v=$HASH" "/app.css?v=$HASH" /vendor/vue.js /manifest.webmanifest; do
+for p in "/i18n.js?v=$HASH" "/app.js?v=$HASH" "/app.css?v=$HASH" /vendor/vue.js /manifest.webmanifest; do
   CODE=$(curl -s -o /dev/null -w '%{http_code}' --resolve $HOST:443:127.0.0.1 "https://$HOST$p")
   echo "  $p → $CODE"
   [ "$CODE" = 200 ] || { echo "[실패] $p 응답이 200 이 아닙니다."; exit 1; }

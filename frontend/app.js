@@ -60,6 +60,41 @@ const s = reactive({ view: 'loading', posts: [], post: null, page: 0, error: '',
   admin: false, shared: [], isPublic: '',
   members: [], temp: null, done: '' });   // 회원 관리, 안내 문구   // 관리자 메뉴 표시, 공개 글   // 임시 저장: 이어 쓸 저장본, 상태 문구   // 보안 탭: 탐지 목록과 기준   // options: API 등록 화면의 선택 목록
 
+// ---- 다국어: DB 번역 → 선택 언어 파일 → 영어 → 한국어 순 ----
+const FILES = window.I18N || {};
+const i18n = reactive({ lang: 'ko', db: {}, langs: Object.keys(FILES).map(c => ({ code: c, name: FILES[c]['lang.name'] })) });
+const own = (d, k) => (d && Object.prototype.hasOwnProperty.call(d, k) ? d[k] : '');
+const t = (key, arg) => String(own(i18n.db, key) || own(FILES[i18n.lang], key) || own(FILES.en, key) || own(FILES.ko, key) || key)
+  .replace('{0}', arg === undefined ? '{0}' : arg);
+// 서버(MemberService)의 한국어 거절 사유를 ko 사전에서 찾아 번역. 못 찾으면 원문 그대로
+const serverText = m => {
+  const key = Object.keys(FILES.ko || {}).find(k => k.indexOf('srv.') === 0 && FILES.ko[k] === m);
+  return key ? t(key) : m;
+};
+const setLang = code => {
+  if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(code)) return;   // 주소에 넣는 값이므로 형식 확인
+  i18n.lang = code; i18n.db = {};
+  document.documentElement.lang = code.replace('_', '-');   // 한·중·일 한자 글꼴을 언어에 맞게
+  document.title = t('app.title');
+  // 파일 사전으로 먼저 그리고, DB 번역은 도착하면 덮어씀(서버가 느려도 화면이 멈추지 않음)
+  fetch('/api/i18n/' + code).then(r => (r.ok ? r.json() : {})).then(d => {
+    if (i18n.lang === code) { i18n.db = d; document.title = t('app.title'); }
+  }).catch(() => { /* 파일 사전 사용 */ });
+};
+const pickLang = code => { try { localStorage.setItem('lang', code); } catch (e) { /* 저장 불가여도 적용 */ } setLang(code); };
+const firstLang = () => {
+  try { const v = localStorage.getItem('lang'); if (v) return v; } catch (e) { /* 브라우저 언어 사용 */ }
+  const n = String((window.navigator && window.navigator.language) || 'ko').slice(0, 2);
+  return { ko: 'ko', ja: 'ja', zh: 'zh_CN' }[n] || 'en';
+};
+setLang(firstLang());
+fetch('/api/i18n').then(r => (r.ok ? r.json() : null)).then(list => {
+  if (!list || !list.length) return;
+  i18n.langs = list;
+  if (!list.some(l => l.code === i18n.lang)) setLang('ko');   // 사용 중지된 언어
+}).catch(() => { /* 파일 목록 사용 */ });
+const langSelect = () => pickBox('lang', t('lang.label'), i18n.lang, i18n.langs.map(l => [l.code, l.name]), pickLang);
+
 // ---- 화면 모드(다크 모드) ----
 const THEMES = { auto: '자동', light: '라이트', dark: '다크' };
 const applyTheme = t => {
@@ -128,7 +163,7 @@ const clearScreen = () => {
 };
 const autoLogout = async () => {
   clearScreen();
-  s.error = '30분 동안 사용이 없어 로그아웃했습니다.';
+  s.error = t('login.idle');
   try { await raw('POST', '/api/auth/logout'); } catch (e) { /* 연결이 안 돼도 서버가 30분 규칙으로 차단 */ }
 };
 const checkIdle = () => { if (loggedIn() && idleFor() >= IDLE_MS) { autoLogout(); return true; } return false; };
@@ -165,9 +200,9 @@ async function api(method, url, body) {
   }
   if (res.status === 401) { clearScreen(); throw new Error(''); }
   if (!res.ok) {
-    let message = '요청 실패 (' + res.status + ')';
+    let message = t('error.request', res.status);
     // 400이면 서버가 알려 주는 거절 사유를 그대로 보여 줌
-    try { const data = await res.json(); if (res.status === 400 && data.message) message = data.message; } catch (e) { /* 본문 없음 */ }
+    try { const data = await res.json(); if (res.status === 400 && data.message) message = serverText(data.message); } catch (e) { /* 본문 없음 */ }
     throw new Error(message);
   }
   const text = await res.text(); return text ? JSON.parse(text) : null;
@@ -241,7 +276,7 @@ const login = run(async () => {
   const res = await raw('POST', '/api/auth/login', { userId: s.form.userId, password: s.form.password });
   const uid = s.form.userId;
   s.form = {};
-  if (!res.ok) throw new Error('로그인할 수 없습니다. 가입 직후라면 승인을 기다려 주세요.');
+  if (!res.ok) throw new Error(t('login.fail'));
   store.set('uid', uid); touchNow();
   go('#list');
 });
@@ -266,14 +301,14 @@ const logout = run(async () => {
 // ---- 가입, 회원 관리, 비밀번호 ----
 const signup = run(async () => {
   s.done = '';
-  if (s.form.password !== s.form.password2) throw new Error('비밀번호 확인이 일치하지 않습니다.');
+  if (s.form.password !== s.form.password2) throw new Error(t('signup.mismatch'));
   const res = await raw('POST', '/api/auth/signup', { userId: s.form.userId, password: s.form.password });
   if (!res.ok) {
-    let message = '가입할 수 없습니다.';
-    try { message = (await res.json()).message || message; } catch (e) { /* 본문 없음 */ }
+    let message = t('signup.fail');
+    try { message = serverText((await res.json()).message || message); } catch (e) { /* 본문 없음 */ }
     throw new Error(message);
   }
-  s.form = {}; s.done = '가입 요청을 받았습니다. 관리자 승인 후 로그인할 수 있습니다.';
+  s.form = {}; s.done = t('login.pending');
 });
 const loadMembers = async () => {
   s.members = (await api('GET', '/api/admin/members')).map(m => Object.assign(m, { pick: m.role || 'MEMBER' }));
@@ -396,7 +431,7 @@ const field = (tag, key, attrs) => h(tag, { ...attrs, value: s.form[key] || '', 
   s.form[key] = e.target.value;
   if (s.view === 'edit') { dirty = true; s.draftNote = ''; clearTimeout(draftTimer); draftTimer = setTimeout(flushDraft, 1000); }
 } });
-const kst = t => new Date(t).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul' });
+const kst = at => new Date(at).toLocaleString(i18n.lang.replace('_', '-'), { timeZone: 'Asia/Seoul' });
 const STATUS_TEXT = { VALID: '정상', INVALID: '문제 있음', STALE: '변경됨', UNCHECKED: '점검 안 함' };
 const FILTERS = [['', '전체'], ['VALID', '정상'], ['INVALID', '문제 있음'], ['STALE', '변경됨'], ['UNCHECKED', '점검 안 함']];
 
@@ -760,27 +795,29 @@ const views = {
   rules: () => [secTabs(), s.ruleNotice ? h('p', { class: 'notice', role: 'status' }, s.ruleNotice) : null,
     h('p', { class: 'muted' }, 'IP별로 최근 시간 안의 횟수가 기준에 닿으면 기록합니다. 차단은 하지 않습니다.'),
     ...s.rules.map(ruleItem)],
-  loading: () => [h('div', { class: 'loading', role: 'status' }, [h('span', { class: 'spinner', 'aria-hidden': 'true' }), '불러오는 중'])],
-  error: () => [button('다시 시도', route, { class: 'primary block' })],
+  loading: () => [h('div', { class: 'loading', role: 'status' }, [h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('common.loading')])],
+  error: () => [button(t('btn.retry'), route, { class: 'primary block' })],
   login: () => [h('section', { class: 'auth' }, [
-    h('h1', '개발일지'), h('p', { class: 'muted' }, '로그인이 필요합니다.'),
-    field('input', 'userId', { placeholder: '아이디', 'aria-label': '아이디', autocomplete: 'username',
+    h('h1', t('app.title')), h('p', { class: 'muted' }, t('login.need')),
+    field('input', 'userId', { placeholder: t('login.id'), 'aria-label': t('login.id'), autocomplete: 'username',
       autocapitalize: 'none', autocorrect: 'off', enterkeyhint: 'next' }),
-    field('input', 'password', { placeholder: '비밀번호', 'aria-label': '비밀번호', type: 'password',
+    field('input', 'password', { placeholder: t('login.password'), 'aria-label': t('login.password'), type: 'password',
       autocomplete: 'current-password', enterkeyhint: 'go', onKeyup: e => { if (e.key === 'Enter') login(); } }),
-    button('로그인', login, { class: 'primary block' }),
-    button('Google 계정으로 로그인', () => { location.href = '/api/auth/google/start'; }, { class: 'block' }),
-    button('회원 가입', () => go('#signup'), { class: 'ghost block' })])],
+    button(t('login.submit'), login, { class: 'primary block' }),
+    button(t('login.google'), () => { location.href = '/api/auth/google/start'; }, { class: 'block' }),
+    button(t('login.signup'), () => go('#signup'), { class: 'ghost block' }),
+    langSelect()])],
   signup: () => [h('section', { class: 'auth' }, [
-    h('h1', '회원 가입'), h('p', { class: 'muted' }, '관리자 승인 후 이용할 수 있습니다.'),
-    field('input', 'userId', { placeholder: '아이디 (소문자·숫자 4~20자)', 'aria-label': '아이디', autocomplete: 'username',
+    h('h1', t('login.signup')), h('p', { class: 'muted' }, t('signup.note')),
+    field('input', 'userId', { placeholder: t('signup.id'), 'aria-label': t('login.id'), autocomplete: 'username',
       autocapitalize: 'none', autocorrect: 'off' }),
-    field('input', 'password', { placeholder: '비밀번호 (10자 이상)', 'aria-label': '비밀번호', type: 'password', autocomplete: 'new-password' }),
-    field('input', 'password2', { placeholder: '비밀번호 확인', 'aria-label': '비밀번호 확인', type: 'password', autocomplete: 'new-password' }),
+    field('input', 'password', { placeholder: t('signup.password'), 'aria-label': t('login.password'), type: 'password', autocomplete: 'new-password' }),
+    field('input', 'password2', { placeholder: t('signup.password2'), 'aria-label': t('signup.password2'), type: 'password', autocomplete: 'new-password' }),
     s.done ? h('p', { role: 'status' }, s.done) : null,
-    button('가입 요청', signup, { class: 'primary block' }),
-    h('p', {}, h('a', { href: '/privacy.html' }, '개인정보처리방침')),
-    button('로그인 화면으로', () => go('#list'), { class: 'ghost block' })])],
+    button(t('signup.submit'), signup, { class: 'primary block' }),
+    h('p', {}, h('a', { href: '/privacy.html' }, t('signup.privacy'))),
+    button(t('signup.back'), () => go('#list'), { class: 'ghost block' }),
+    langSelect()])],
   members: () => s.members.map(memberCard),
   shared: () => [listTabs(), catFilter(),
     ...s.shared.map(p => h('a', { class: 'item', href: '#sread-' + p.postId }, [h('b', p.title), h('small', catName(p.categoryCd) + ' · ' + kst(p.createdAt))])),
@@ -817,6 +854,7 @@ const views = {
       shown.length ? null : h('p', { class: 'empty' }, s.apis.length ? '해당 상태의 API가 없습니다.' : '등록된 API가 없습니다.')];
   },
   settings: () => [
+    h('section', { class: 'card' }, [h('h2', t('lang.label')), langSelect()]),
     h('section', { class: 'card' }, [h('h2', '화면 모드'),
       h('div', { class: 'seg', role: 'group', 'aria-label': '화면 모드' }, Object.entries(THEMES).map(([k, label]) =>
         h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.theme === k), onClick: () => applyTheme(k) }, label)))]),
@@ -832,21 +870,23 @@ const views = {
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
 const TITLES = { codes: '공통코드', list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', members: '회원 관리', signup: '회원 가입' };
+// 회원 화면 제목만 사전 사용(관리 화면 제목은 TITLES 그대로)
+const TITLE_KEYS = { list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
 const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
   if (v === 'read') {
-    left = button('‹ 목록', () => go('#list'), { class: 'ghost' });
-    right = [button('수정', () => go('#edit-' + s.post.postId)), button('삭제', remove, { class: 'danger' })];
-    if (s.isPublic && catOf(s.post.categoryCd).attr1 === 'Y') right.unshift(button(s.isPublic === 'Y' ? '공개 중' : '비공개', togglePublic));
+    left = button(t('btn.list'), () => go('#list'), { class: 'ghost' });
+    right = [button(t('btn.edit'), () => go('#edit-' + s.post.postId)), button(t('btn.delete'), remove, { class: 'danger' })];
+    if (s.isPublic && catOf(s.post.categoryCd).attr1 === 'Y') right.unshift(button(s.isPublic === 'Y' ? t('btn.public') : t('btn.private'), togglePublic));
   } else if (v === 'members' || v === 'codes') {
-    left = button('‹ 설정', () => go('#settings'), { class: 'ghost' });
+    left = button(t('btn.settings'), () => go('#settings'), { class: 'ghost' });
   } else if (v === 'sread') {
-    left = button('‹ 목록', () => go('#shared'), { class: 'ghost' });
+    left = button(t('btn.list'), () => go('#shared'), { class: 'ghost' });
   } else if (v === 'edit') {
-    left = button('취소', () => history.back(), { class: 'ghost' });
-    right = s.draft ? [] : [button('저장', save, { class: 'primary' })];
+    left = button(t('btn.cancel'), () => history.back(), { class: 'ghost' });
+    right = s.draft ? [] : [button(t('btn.save'), save, { class: 'primary' })];
   } else if (v === 'apiform') {
     left = button('취소', () => go('#apis'), { class: 'ghost' });
     right = [button(s.saving ? '저장 중' : '저장', saveApi, { class: 'primary', disabled: s.saving })];
@@ -859,12 +899,12 @@ const header = () => {
     right = [button('새로고침', () => go('#apis'), { disabled: !!s.checking }),
       button(s.checking ? '점검 중' : '전체 점검', checkAll, { class: 'primary', disabled: !!s.checking })];
   }
-  const title = v === 'edit' ? (s.form.id ? '글 수정' : '새 글')
-    : v === 'apiform' ? (s.form.id ? 'API 수정' : 'API 등록') : TITLES[v];
+  const title = v === 'edit' ? (s.form.id ? t('title.edit') : t('title.new'))
+    : v === 'apiform' ? (s.form.id ? 'API 수정' : 'API 등록') : TITLE_KEYS[v] ? t(TITLE_KEYS[v]) : TITLES[v];
   return h('header', { class: 'bar' }, [left, h('h1', { class: 'bar-title' }, title), h('div', { class: 'bar-actions' }, right)]);
 };
-const tabbar = () => h('nav', { class: 'tabs', 'aria-label': '주 메뉴' }, TABS.filter(([key]) => s.admin || key === 'list' || key === 'settings').map(([key, label, hash]) =>
-  h('button', { type: 'button', class: 'tab', 'aria-current': tabOf(s.view) === key ? 'page' : null, onClick: () => go(hash) }, label)));
+const tabbar = () => h('nav', { class: 'tabs', 'aria-label': t('tab.aria') }, TABS.filter(([key]) => s.admin || key === 'list' || key === 'settings').map(([key, label, hash]) =>
+  h('button', { type: 'button', class: 'tab', 'aria-current': tabOf(s.view) === key ? 'page' : null, onClick: () => go(hash) }, t('tab.' + key))));
 
 const BARE = ['loading', 'error', 'login', 'signup'];   // 상단바·탭 없이 가운데에 보이는 화면
 createApp({ render: () => {
@@ -875,7 +915,7 @@ createApp({ render: () => {
   return h('div', { class: 'shell' }, [
     header(),
     h('main', { class: editing ? 'page no-tabs' : 'page' }, [err, ...body]),
-    s.view === 'list' ? button('+ 새 글', () => go('#new'), { class: 'fab primary' }) : null,
+    s.view === 'list' ? button(t('btn.newPost'), () => go('#new'), { class: 'fab primary' }) : null,
     s.view === 'apis' ? button('+ 새 API', () => go('#apinew'), { class: 'fab primary', disabled: !!s.checking }) : null,
     editing ? null : tabbar()]);
 } }).mount('#app');
@@ -885,6 +925,6 @@ const googlePending = location.search === '?login=pending';
 if (googleFailed || googlePending) history.replaceState(null, '', '/');
 route().then(() => {
   if (s.view !== 'login') return;
-  if (googleFailed) s.error = '구글 계정으로 로그인할 수 없습니다.';
-  if (googlePending) s.error = '가입 요청을 받았습니다. 관리자 승인 후 로그인할 수 있습니다.';
+  if (googleFailed) s.error = t('login.googleFail');
+  if (googlePending) s.error = t('login.pending');
 });
