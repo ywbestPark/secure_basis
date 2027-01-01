@@ -27,6 +27,7 @@ public class SecurityConfig {
                 .dispatcherTypeMatchers(jakarta.servlet.DispatcherType.ERROR).permitAll() // 403·400이 401로 바뀌지 않게
                 .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/refresh", "/api/auth/logout",
                         "/api/auth/signup", "/api/auth/google/start", "/api/auth/google/callback").permitAll()
+                .requestMatchers(org.springframework.http.HttpMethod.GET, "/api/i18n", "/api/i18n/*").permitAll()   // 로그인 화면 번역
                 .requestMatchers("/api/auth/ping", "/api/auth/whoami", "/api/auth/password").authenticated()   // 글 입력 중 "사용 중" 신호
                 .requestMatchers("/api/**").access(apiAuth)
                 .anyRequest().denyAll())

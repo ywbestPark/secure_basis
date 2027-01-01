@@ -104,4 +104,33 @@
     SELECT COUNT(*) FROM COM_CODE c WHERE c.GRP_ID = 'BOARD_CATE' AND c.CODE = #{code}
        AND (c.USE_YN = 'Y' OR EXISTS (SELECT 1 FROM BOARD_POST p WHERE p.POST_ID = #{postId} AND p.CATEGORY_CD = c.CODE))
   </select>
+
+  <!-- ===== step26: 다국어 ===== -->
+  <select id="i18nLangs" resultType="map">
+    SELECT CODE AS "code", CODE_NM AS "name" FROM COM_CODE
+     WHERE GRP_ID = 'LANG' AND USE_YN = 'Y' ORDER BY SORT_NO, CODE
+  </select>
+  <select id="i18nLangOn" resultType="int">
+    SELECT COUNT(*) FROM COM_CODE WHERE GRP_ID = 'LANG' AND CODE = #{lang} AND USE_YN = 'Y'
+  </select>
+  <select id="i18nLangAny" resultType="int">
+    SELECT COUNT(*) FROM COM_CODE WHERE GRP_ID = 'LANG' AND CODE = #{lang}
+  </select>
+  <select id="i18nTexts" resultType="map">
+    SELECT MSG_KEY AS "key", MSG_TEXT AS "text" FROM I18N_MSG WHERE LANG_CD = #{lang} ORDER BY MSG_KEY
+  </select>
+  <select id="i18nAdmin" resultType="map">
+    SELECT MSG_KEY AS "key", MSG_TEXT AS "text",
+           TO_CHAR(UPDATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "updatedAt", UPDATED_BY AS "updatedBy"
+      FROM I18N_MSG WHERE LANG_CD = #{lang} ORDER BY MSG_KEY
+  </select>
+  <update id="i18nSave">
+    MERGE INTO I18N_MSG m
+    USING (SELECT #{lang} AS LANG_CD, #{key} AS MSG_KEY FROM DUAL) s
+       ON (m.LANG_CD = s.LANG_CD AND m.MSG_KEY = s.MSG_KEY)
+    WHEN MATCHED THEN UPDATE SET m.MSG_TEXT = #{text}, m.UPDATED_AT = SYS_EXTRACT_UTC(SYSTIMESTAMP), m.UPDATED_BY = #{user}
+    WHEN NOT MATCHED THEN INSERT (LANG_CD, MSG_KEY, MSG_TEXT, UPDATED_AT, UPDATED_BY)
+         VALUES (#{lang}, #{key}, #{text}, SYS_EXTRACT_UTC(SYSTIMESTAMP), #{user})
+  </update>
+  <delete id="i18nDelete">DELETE FROM I18N_MSG WHERE LANG_CD = #{lang} AND MSG_KEY = #{key}</delete>
 </mapper>
