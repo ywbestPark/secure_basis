@@ -609,7 +609,7 @@ const apiForm = () => {
 
 // ---- 보안: 접속 기록(모든 API 호출 이력) ----
 // 서버(ADMIN 전용): GET /api/admin/audit?hours=&errorOnly=&user=&path=&before=  → { items: [30건], next: 다음 번호 또는 null }
-const AUDIT_HOURS = [[1, '1시간'], [24, '24시간'], [168, '7일'], [0, '전체']];
+const AUDIT_HOURS = [[1, 'au.h1'], [24, 'au.h24'], [168, 'au.d7'], [0, 'au.all']];
 const auditUrl = before => {
   const a = s.audit;
   let u = '/api/admin/audit?hours=' + a.hours + '&errorOnly=' + a.errorOnly;
@@ -644,93 +644,81 @@ const auditRow = e => {
     h('button', { type: 'button', class: 'audit-head', 'aria-expanded': String(open), onClick: () => { s.audit.open = open ? 0 : e.id; } }, [
       h('span', { class: 'badge ' + auditClass(e.status) }, String(e.status)),
       h('span', { class: 'api-path' }, e.method + ' ' + e.path)]),
-    h('small', { class: 'muted' }, kst(e.at) + ' · ' + (e.userId || '로그인 전')),
+    h('small', { class: 'muted' }, kst(e.at) + ' · ' + (e.userId || t('au.anon'))),
     open ? h('div', { class: 'audit-detail' }, [
-      adRow('시각', kst(e.at)),
-      adRow('아이디', e.userId || '없음(로그인 전)'),
-      adRow('IP', e.ip || '없음'),
-      adRow('처리 시간', e.ms + ' ms'),
-      adRow('비고', e.note || '없음'),
-      adRow('기록 번호', String(e.id))]) : null]);
+      adRow(t('au.time'), kst(e.at)),
+      adRow(t('login.id'), e.userId || t('au.noUser')),
+      adRow('IP', e.ip || t('au.none')),
+      adRow(t('au.ms'), e.ms + ' ms'),
+      adRow(t('au.note'), e.note || t('au.none')),
+      adRow(t('au.no'), String(e.id))]) : null]);
 };
 const auditView = () => {
   const a = s.audit;
   const kids = [
     secTabs(),
-    h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '기간' },
-      AUDIT_HOURS.map(p => adSegBtn(p[1], a.hours === p[0], () => auditSet('hours', p[0])))),
-    h('div', { class: 'chips', role: 'group', 'aria-label': '결과 필터' }, [
-      h('button', { type: 'button', class: 'chip', 'aria-pressed': String(a.errorOnly), onClick: () => auditSet('errorOnly', !a.errorOnly) }, '오류만(400 이상)')]),
+    h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': t('au.period') },
+      AUDIT_HOURS.map(p => adSegBtn(t(p[1]), a.hours === p[0], () => auditSet('hours', p[0])))),
+    h('div', { class: 'chips', role: 'group', 'aria-label': t('au.filter') }, [
+      h('button', { type: 'button', class: 'chip', 'aria-pressed': String(a.errorOnly), onClick: () => auditSet('errorOnly', !a.errorOnly) }, t('au.errors'))]),
     h('div', { class: 'audit-search' }, [
-      h('input', { class: 'audit-input', placeholder: '아이디', 'aria-label': '아이디', maxlength: 50, autocapitalize: 'none', autocorrect: 'off',
+      h('input', { class: 'audit-input', placeholder: t('login.id'), 'aria-label': t('login.id'), maxlength: 50, autocapitalize: 'none', autocorrect: 'off',
         value: a.user, onInput: e => { a.user = e.target.value; }, onKeyup: e => { if (e.key === 'Enter') auditGo(); } }),
-      h('input', { class: 'audit-input', placeholder: '주소에 포함된 글자(예: /api/posts)', 'aria-label': '주소', maxlength: 100, autocapitalize: 'none', autocorrect: 'off',
+      h('input', { class: 'audit-input', placeholder: t('au.path'), 'aria-label': t('api.url'), maxlength: 100, autocapitalize: 'none', autocorrect: 'off',
         value: a.path, onInput: e => { a.path = e.target.value; }, onKeyup: e => { if (e.key === 'Enter') auditGo(); } }),
-      button(a.busy ? '조회 중' : '조회', auditGo, { class: 'primary block', disabled: a.busy })])];
+      button(a.busy ? t('au.searching') : t('au.search'), auditGo, { class: 'primary block', disabled: a.busy })])];
   a.items.forEach(e => kids.push(auditRow(e)));
-  if (a.loaded && !a.items.length) kids.push(h('p', { class: 'empty' }, '조건에 맞는 기록이 없습니다.'));
-  if (a.next) kids.push(button(a.busy ? '불러오는 중' : '더 보기', auditMore, { class: 'block', disabled: a.busy }));
-  kids.push(h('p', { class: 'muted small' }, '기록은 90일 동안 보관됩니다. 이 화면을 여는 것도 접속 기록에 남습니다.'));
+  if (a.loaded && !a.items.length) kids.push(h('p', { class: 'empty' }, t('au.noResult')));
+  if (a.next) kids.push(button(a.busy ? t('common.loading') : t('au.more'), auditMore, { class: 'block', disabled: a.busy }));
+  kids.push(h('p', { class: 'muted small' }, t('au.keep')));
   return kids;
 };
 
 // ---- 보안: CWE 점검 (POST /api/admin/cwe, ADMIN 전용) ----
 // CWE 번호별 [원인, 수정 방법]. 없는 번호는 규칙의 영문 설명만 표시
-const CWE_HELP = {
-  'CWE-89': ['입력값이 SQL 문장에 그대로 붙습니다.', '바인드 변수 사용: WHERE ID = ? (MyBatis 는 #{id})'],
-  'CWE-78': ['입력값이 OS 명령에 들어갑니다.', '명령 실행을 없애거나, 허용 목록 값만 인자로 분리해 전달'],
-  'CWE-22': ['입력값으로 파일 경로를 만듭니다.', 'normalize() 후 기준 폴더 startsWith 확인'],
-  'CWE-79': ['입력값이 그대로 응답에 출력됩니다.', '출력 위치에 맞게 이스케이프'],
-  'CWE-798': ['비밀값이 소스에 적혀 있습니다.', '환경 변수나 비밀 저장소에서 읽고, 노출된 값은 교체'],
-  'CWE-327': ['취약한 암호 방식입니다.', 'AES/GCM/NoPadding 사용'],
-  'CWE-328': ['취약한 해시입니다.', 'SHA-256 이상, 비밀번호는 bcrypt'],
-  'CWE-330': ['예측 가능한 난수입니다.', 'SecureRandom 사용'],
-  'CWE-209': ['오류 내부 정보가 노출될 수 있습니다.', 'log.error("...", e) 로 남기고 사용자에게는 일반 문구'],
-  'CWE-611': ['XML 외부 개체를 허용할 수 있습니다.', 'DTD 와 외부 개체 비활성화'],
-  'CWE-918': ['입력값 주소로 서버가 요청을 보냅니다.', '허용 호스트 목록으로 제한'],
-  'CWE-502': ['신뢰할 수 없는 데이터를 역직렬화합니다.', 'JSON 과 고정 타입 사용']
-};
+// CWE 번호별 [원인, 수정 방법]은 사전(cwe.번호.why/fix). 없는 번호는 규칙의 영문 설명만 표시
+const cweHelp = code => { const k = 'cwe.' + String(code).replace('CWE-', ''); return own(FILES.ko, k + '.why') ? [t(k + '.why'), t(k + '.fix')] : null; };
 const cweRun = run(async () => {
   const c = s.cwe;
   if (c.busy) return;
-  if (!c.code.trim()) throw new Error('자바 코드를 붙여넣으세요');
+  if (!c.code.trim()) throw new Error(t('cwe.paste'));
   c.busy = true; c.result = null;
   try { c.sent = c.code; c.result = await api('POST', '/api/admin/cwe', { code: c.sent }); }
   finally { c.busy = false; }
 });
 const cweItem = (f, lines) => {
-  const help = CWE_HELP[f.cwe];
+  const help = cweHelp(f.cwe);
   return h('section', { class: 'card' }, [
-    h('h2', f.line + '행 · ' + f.cwe),
+    h('h2', t('cwe.line', f.line) + ' · ' + f.cwe),
     h('pre', { class: 'cwe-line' }, (lines[f.line - 1] || '').trim()),
-    help ? h('p', '원인: ' + help[0]) : null,
-    help ? h('p', '수정: ' + help[1]) : null,
+    help ? h('p', t('cwe.why') + help[0]) : null,
+    help ? h('p', t('cwe.fix') + help[1]) : null,
     h('p', { class: 'muted small' }, f.message)]);
 };
 const cweView = () => {
   const c = s.cwe, r = c.result;
   const kids = [secTabs(),
-    h('textarea', { class: 'cwe-code', placeholder: '자바 소스를 붙여넣으세요 (100KB 이하)', 'aria-label': '자바 소스', spellcheck: 'false',
+    h('textarea', { class: 'cwe-code', placeholder: t('cwe.pasteHint'), 'aria-label': t('cwe.src'), spellcheck: 'false',
       autocapitalize: 'none', autocorrect: 'off', value: c.code, onInput: e => { c.code = e.target.value; } }),
-    button(c.busy ? '점검 중' : 'CWE 점검', cweRun, { class: 'primary block', disabled: c.busy })];
+    button(c.busy ? t('api.checking') : t('sec.cwe'), cweRun, { class: 'primary block', disabled: c.busy })];
   if (!r) return kids;
-  if (r.incomplete) kids.push(h('p', { class: 'error', role: 'alert' }, '코드 일부를 해석하지 못했습니다. 결과가 빠졌을 수 있으니 클래스 전체를 붙여넣으세요.'));
-  kids.push(h('p', { class: 'notice', role: 'status' }, '발견 ' + r.items.length + '건 (적용한 규칙 기준이며, 0건이 안전을 뜻하지는 않습니다)'));
+  if (r.incomplete) kids.push(h('p', { class: 'error', role: 'alert' }, t('cwe.partial')));
+  kids.push(h('p', { class: 'notice', role: 'status' }, t('cwe.found', r.items.length)));
   const lines = c.sent.split('\n');
   r.items.forEach(f => kids.push(cweItem(f, lines)));
-  kids.push(h('section', { class: 'card' }, [h('h2', '직접 확인할 것'),
-    h('p', '남의 데이터를 볼 수 없는지(권한·소유권)'),
-    h('p', 'MyBatis XML 의 ${} 사용'),
-    h('p', '필터·Security 설정, 라이브러리 취약점')]));
+  kids.push(h('section', { class: 'card' }, [h('h2', t('cwe.manual')),
+    h('p', t('cwe.m1')),
+    h('p', t('cwe.m2')),
+    h('p', t('cwe.m3'))]));
   return kids;
 };
 
 // ---- 보안: 탐지 목록, 기준 조회·수정 ----
-const secTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': '보안 메뉴' },
-  [['security', '탐지 목록'], ['rules', '기준'], ['audit', '접속 기록'], ['cwe', 'CWE 점검']].map(([key, label]) =>
-    h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.view === key), onClick: () => go('#' + key) }, label)));
+const secTabs = () => h('div', { class: 'seg sec-seg', role: 'group', 'aria-label': t('sec.menu') },
+  ['security', 'rules', 'audit', 'cwe'].map(key =>
+    h('button', { type: 'button', class: 'seg-btn', 'aria-pressed': String(s.view === key), onClick: () => go('#' + key) }, t('sec.' + key))));
 const eventItem = e => h('section', { class: 'card' }, [
-  h('h2', e.name + ' · ' + e.count + '회 (기준 ' + e.threshold + '회)'),
+  h('h2', e.name + ' · ' + t('sec.event', e.count) + ' ' + t('sec.limit', e.threshold)),
   h('p', { class: 'ip' }, e.ip + (e.userId ? ' · ' + e.userId : '')),
   h('p', { class: 'ip' }, e.path),
   h('p', { class: 'muted' }, kst(e.lastAt))]);
@@ -738,25 +726,25 @@ const saveRule = r => run(async () => {
   if (s.savingRule) return;
   const windowMin = Number(r.windowMin), threshold = Number(r.threshold);
   // 빈 칸이나 소수는 보내기 전에 막음 (범위는 서버에서도 다시 확인)
-  if (!Number.isInteger(windowMin) || windowMin < 1 || windowMin > 1440) throw new Error('시간은 1~1440분의 정수입니다');
-  if (!Number.isInteger(threshold) || threshold < 1 || threshold > 100000) throw new Error('횟수는 1~100000의 정수입니다');
+  if (!Number.isInteger(windowMin) || windowMin < 1 || windowMin > 1440) throw new Error(t('rule.time'));
+  if (!Number.isInteger(threshold) || threshold < 1 || threshold > 100000) throw new Error(t('rule.count'));
   s.savingRule = r.id; s.ruleNotice = '';
   try {
     await api('PUT', '/api/admin/security/rules/' + r.id, { windowMin: windowMin, threshold: threshold, use: r.useYn === 'Y' });
     s.rules = await api('GET', '/api/admin/security/rules');
-    s.ruleNotice = r.name + ' 기준을 저장했습니다';
+    s.ruleNotice = t('rule.saved', r.name);
   } finally { s.savingRule = ''; }
 })();
 const numberField = (r, key, label) => h('label', { class: 'num' }, [label,
   h('input', { type: 'number', inputmode: 'numeric', min: 1, value: r[key], onInput: e => { r[key] = e.target.value; } })]);
 const ruleItem = r => h('section', { class: 'card', key: r.id }, [
   h('h2', r.name),
-  numberField(r, 'windowMin', '시간(분)'),
-  numberField(r, 'threshold', '횟수'),
+  numberField(r, 'windowMin', t('rule.window')),
+  numberField(r, 'threshold', t('rule.limit')),
   h('button', { type: 'button', class: 'pick', 'aria-pressed': String(r.useYn === 'Y'),
-    onClick: () => { r.useYn = r.useYn === 'Y' ? 'N' : 'Y'; } }, r.useYn === 'Y' ? '✓ 사용 중' : '사용 안 함'),
-  h('p', { class: 'muted' }, r.updatedAt ? '마지막 수정 ' + kst(r.updatedAt) + ' · ' + r.updatedBy : '처음 설정 그대로'),
-  button(s.savingRule === r.id ? '저장 중' : '저장', () => saveRule(r), { class: 'primary block', disabled: !!s.savingRule })]);
+    onClick: () => { r.useYn = r.useYn === 'Y' ? 'N' : 'Y'; } }, r.useYn === 'Y' ? t('c.inUse') : t('c.notUse')),
+  h('p', { class: 'muted' }, r.updatedAt ? t('rule.updated', kst(r.updatedAt)) + ' · ' + r.updatedBy : t('rule.default')),
+  button(s.savingRule === r.id ? t('i18n.saving') : t('btn.save'), () => saveRule(r), { class: 'primary block', disabled: !!s.savingRule })]);
 
 // ---- 공통코드 관리(ADMIN). 들어올 때마다 DB에서 다시 읽어 바로 반영 ----
 const codeLoad = async () => {
@@ -888,9 +876,9 @@ const views = {
   i18n: () => i18nView(),
   codes: () => codesView(),
   security: () => [secTabs(), ...s.events.map(eventItem),
-    s.events.length ? null : h('p', { class: 'empty' }, '탐지된 기록이 없습니다.')],
+    s.events.length ? null : h('p', { class: 'empty' }, t('sec.empty'))],
   rules: () => [secTabs(), s.ruleNotice ? h('p', { class: 'notice', role: 'status' }, s.ruleNotice) : null,
-    h('p', { class: 'muted' }, 'IP별로 최근 시간 안의 횟수가 기준에 닿으면 기록합니다. 차단은 하지 않습니다.'),
+    h('p', { class: 'muted' }, t('sec.ruleNote')),
     ...s.rules.map(ruleItem)],
   loading: () => [h('div', { class: 'loading', role: 'status' }, [h('span', { class: 'spinner', 'aria-hidden': 'true' }), t('common.loading')])],
   error: () => [button(t('btn.retry'), route, { class: 'primary block' })],
@@ -967,9 +955,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', signup: '회원 가입' };
+const TITLES = { list: '게시판', read: '글 읽기', settings: '설정', shared: '게시판', sread: '글 읽기', signup: '회원 가입' };
 // 회원 화면 제목만 사전 사용(관리 화면 제목은 TITLES 그대로)
-const TITLE_KEYS = { apis: 'tab.apis', apidetail: 'api.detailTitle', codes: 'set.codes', members: 'set.membersBtn', i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
+const TITLE_KEYS = { security: 'tab.security', rules: 'tab.security', audit: 'tab.security', cwe: 'tab.security', apis: 'tab.apis', apidetail: 'api.detailTitle', codes: 'set.codes', members: 'set.membersBtn', i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
 const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' || v === 'i18n' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
