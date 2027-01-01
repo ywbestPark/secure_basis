@@ -412,16 +412,16 @@ const editable = a => !/^\/api\/(admin|auth)(\/|$)/.test(a.pattern);
 const saveApi = run(async () => {
   if (s.saving) return;   // 두 번 눌러 중복 등록되는 것을 막음
   const f = s.form;
-  if (f.id && !confirm('저장하면 다시 점검합니다. 실패하면 이 API는 차단됩니다. 저장할까요?')) return;
+  if (f.id && !confirm(t('api.recheck'))) return;
   s.saving = true;
   try {
     const body = { method: f.method, pattern: f.pattern.trim(), accessType: f.accessType, stmtIds: f.stmtIds, roles: f.roles };
     const r = f.id ? await api('PUT', '/api/admin/apis/' + f.id, body) : await api('POST', '/api/admin/apis', body);
-    s.notice = 'API ' + r.id + ' 저장됨 · 점검 결과: ' + (STATUS_TEXT[r.status] || r.status);
+    s.notice = 'API ' + r.id + ' ' + t('api.saved') + ' · ' + t('api.result') + (STATUS_TEXT[r.status] || r.status);
     // 새 API 의 설명(목적)은 별도 API 로 저장. 실패해도 API 등록은 이미 끝났으므로 안내만 덧붙임
     if (!f.id && f.description && f.description.trim()) {
       try { await api('PUT', '/api/admin/apis/' + r.id + '/description', { description: f.description }); }
-      catch (e) { s.notice += ' (설명 저장 실패: ' + e.message + ')'; }
+      catch (e) { s.notice += ' (' + t('api.descFail') + e.message + ')'; }
     }
     s.filter = '';
     go('#apis');
@@ -436,17 +436,19 @@ const field = (tag, key, attrs) => h(tag, { ...attrs, value: s.form[key] || '', 
   if (s.view === 'edit') { dirty = true; s.draftNote = ''; clearTimeout(draftTimer); draftTimer = setTimeout(flushDraft, 1000); }
 } });
 const kst = at => new Date(at).toLocaleString(i18n.lang.replace('_', '-'), { timeZone: 'Asia/Seoul' });
-const STATUS_TEXT = { VALID: '정상', INVALID: '문제 있음', STALE: '변경됨', UNCHECKED: '점검 안 함' };
-const FILTERS = [['', '전체'], ['VALID', '정상'], ['INVALID', '문제 있음'], ['STALE', '변경됨'], ['UNCHECKED', '점검 안 함']];
+// 읽을 때마다 번역: 상수로 두면 언어를 바꿔도 그대로 남음
+const STATUS_TEXT = { get VALID() { return t('api.VALID'); }, get INVALID() { return t('api.INVALID'); },
+  get STALE() { return t('api.STALE'); }, get UNCHECKED() { return t('api.UNCHECKED'); } };
+const FILTERS = ['', 'VALID', 'INVALID', 'STALE', 'UNCHECKED'];
 
 // 상태별 개수 겸 필터: 칩을 누르면 해당 상태만 보이고, 한 번 더 누르면 전체로 돌아감
 const filterChips = () => {
   const n = {};
   s.apis.forEach(a => { n[a.status] = (n[a.status] || 0) + 1; });
-  return h('div', { class: 'chips', role: 'group', 'aria-label': '상태 필터' }, FILTERS.map(([k, label]) =>
+  return h('div', { class: 'chips', role: 'group', 'aria-label': t('api.filter') }, FILTERS.map(k =>
     h('button', { type: 'button', class: 'chip', 'aria-pressed': String(s.filter === k),
       onClick: () => { s.filter = (s.filter === k ? '' : k); } },
-      label + ' ' + (k ? (n[k] || 0) : s.apis.length))));
+      t('api.' + (k || 'all')) + ' ' + (k ? (n[k] || 0) : s.apis.length))));
 };
 // 상태 라벨은 색뿐 아니라 글자로도 구분됨. 서버 값은 항상 텍스트로만 들어가므로 XSS 위험 없음
 const apiItem = a => h('div', { class: 'api-item' }, [
@@ -455,15 +457,15 @@ const apiItem = a => h('div', { class: 'api-item' }, [
     h('span', { class: 'api-path' }, a.pattern)]),
   h('div', { class: 'api-meta' }, [
     h('span', { class: 'badge st-' + a.status }, STATUS_TEXT[a.status] || a.status),
-    h('small', '접근 ' + a.accessType + ' · 쿼리 ' + a.queryCount + '개 · '
-      + (a.checkedAt ? kst(a.checkedAt) : '점검 기록 없음'))]),
+    h('small', t('api.meta', a.accessType) + ' · ' + t('api.queries', a.queryCount) + ' · '
+      + (a.checkedAt ? kst(a.checkedAt) : t('api.never')))]),
   a.description ? h('p', { class: 'api-desc' }, a.description) : null,
   // 문제 사유는 서버가 '; '로 이어 저장하므로 한 줄씩 나눠 보여줌
   ...(a.message ? String(a.message).split('; ').map(m => h('p', { class: 'api-msg' }, m)) : []),
   h('div', { class: 'api-actions' }, [
-    button('상세', () => go('#apidetail-' + a.id), { disabled: !!s.checking }),
-    checkable(a) ? button(s.checking === a.id ? '점검 중' : '점검', () => check(a.id), { disabled: !!s.checking }) : null,
-    editable(a) ? button('수정', () => go('#apiedit-' + a.id), { disabled: !!s.checking }) : null])
+    button(t('api.detail'), () => go('#apidetail-' + a.id), { disabled: !!s.checking }),
+    checkable(a) ? button(s.checking === a.id ? t('api.checking') : t('api.check'), () => check(a.id), { disabled: !!s.checking }) : null,
+    editable(a) ? button(t('btn.edit'), () => go('#apiedit-' + a.id), { disabled: !!s.checking }) : null])
 ]);
 
 // ---- API 상세: 개요·특성·적용된 보안·쿼리 보기 ----
@@ -591,16 +593,16 @@ const apiForm = () => {
   // 저장돼 있지만 지금은 목록에 없는 쿼리도 보여 줘야 해제할 수 있음
   const gone = s.form.stmtIds.filter(id => !known.some(q => q.id === id));
   return [
-    s.form.id ? null : h('section', { class: 'card' }, [h('h2', '설명(목적)'), field('textarea', 'description', { placeholder: '이 API가 무엇을 위한 것인지 적어 주세요(선택, 300자까지)', 'aria-label': 'API 설명', maxlength: 300, class: 'desc-input' })]),
-    h('section', { class: 'card' }, [h('h2', '호출 방식'), choose('method', 'HTTP_METHOD')]),
-    h('section', { class: 'card' }, [h('h2', '주소'),
-      field('input', 'pattern', { placeholder: '/api/items/{id}', 'aria-label': '주소', maxlength: 200, autocapitalize: 'none', autocorrect: 'off' })]),
-    h('section', { class: 'card' }, [h('h2', '접근 유형'), choose('accessType', 'ACCESS_TYPE')]),
-    s.form.accessType === 'SCOPED' ? h('section', { class: 'card' }, [h('h2', '쿼리문'),
+    s.form.id ? null : h('section', { class: 'card' }, [h('h2', t('api.purpose')), field('textarea', 'description', { placeholder: t('api.purposeHint'), 'aria-label': t('api.descLabel'), maxlength: 300, class: 'desc-input' })]),
+    h('section', { class: 'card' }, [h('h2', t('api.method')), choose('method', 'HTTP_METHOD')]),
+    h('section', { class: 'card' }, [h('h2', t('api.url')),
+      field('input', 'pattern', { placeholder: '/api/items/{id}', 'aria-label': t('api.url'), maxlength: 200, autocapitalize: 'none', autocorrect: 'off' })]),
+    h('section', { class: 'card' }, [h('h2', t('api.access')), choose('accessType', 'ACCESS_TYPE')]),
+    s.form.accessType === 'SCOPED' ? h('section', { class: 'card' }, [h('h2', t('api.query')),
       ...known.map(q => pick('stmtIds', q.id, q.id + ' (' + q.type + ')')),
-      ...gone.map(id => pick('stmtIds', id, id + ' (사용 불가)')),
-      h('p', { class: 'muted' }, '필수 필드(자동 적용): ' + codesOf('REQ_FIELD').map(c => c.name + ' ' + c.attr2).join(', '))]) : null,
-    h('section', { class: 'card' }, [h('h2', '허용 역할'), ...s.options.roles.map(r => pick('roles', r, r))])];
+      ...gone.map(id => pick('stmtIds', id, id + ' (' + t('api.gone') + ')')),
+      h('p', { class: 'muted' }, t('api.required') + codesOf('REQ_FIELD').map(c => c.name + ' ' + c.attr2).join(', '))]) : null,
+    h('section', { class: 'card' }, [h('h2', t('api.roles')), ...s.options.roles.map(r => pick('roles', r, r))])];
 };
 
 // ---- 보안: 접속 기록(모든 API 호출 이력) ----
@@ -944,7 +946,7 @@ const views = {
   apis: () => {
     const shown = s.filter ? s.apis.filter(a => a.status === s.filter) : s.apis;
     return [s.notice ? h('p', { class: 'notice', role: 'status' }, s.notice) : null, filterChips(), ...shown.map(apiItem),
-      shown.length ? null : h('p', { class: 'empty' }, s.apis.length ? '해당 상태의 API가 없습니다.' : '등록된 API가 없습니다.')];
+      shown.length ? null : h('p', { class: 'empty' }, s.apis.length ? t('api.emptyStatus') : t('api.emptyAll'))];
   },
   settings: () => [
     h('section', { class: 'card' }, [h('h2', t('lang.label')), langSelect()]),
@@ -963,9 +965,9 @@ const views = {
 };
 
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
-const TITLES = { list: '게시판', read: '글 읽기', apis: 'API 관리', apidetail: 'API 상세', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', signup: '회원 가입' };
+const TITLES = { list: '게시판', read: '글 읽기', settings: '설정', security: '보안', rules: '보안', audit: '보안', cwe: '보안', shared: '게시판', sread: '글 읽기', signup: '회원 가입' };
 // 회원 화면 제목만 사전 사용(관리 화면 제목은 TITLES 그대로)
-const TITLE_KEYS = { codes: 'set.codes', members: 'set.membersBtn', i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
+const TITLE_KEYS = { apis: 'tab.apis', apidetail: 'api.detailTitle', codes: 'set.codes', members: 'set.membersBtn', i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
 const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
 const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' || v === 'i18n' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
@@ -982,19 +984,19 @@ const header = () => {
     left = button(t('btn.cancel'), () => history.back(), { class: 'ghost' });
     right = s.draft ? [] : [button(t('btn.save'), save, { class: 'primary' })];
   } else if (v === 'apiform') {
-    left = button('취소', () => go('#apis'), { class: 'ghost' });
-    right = [button(s.saving ? '저장 중' : '저장', saveApi, { class: 'primary', disabled: s.saving })];
+    left = button(t('btn.cancel'), () => go('#apis'), { class: 'ghost' });
+    right = [button(s.saving ? t('i18n.saving') : t('btn.save'), saveApi, { class: 'primary', disabled: s.saving })];
   } else if (v === 'apidetail') {
-    left = button('‹ 목록', () => go('#apis'), { class: 'ghost' });
-    right = s.detail && editable(s.detail) ? [button('수정', () => go('#apiedit-' + s.detail.id))] : [];
+    left = button(t('btn.list'), () => go('#apis'), { class: 'ghost' });
+    right = s.detail && editable(s.detail) ? [button(t('btn.edit'), () => go('#apiedit-' + s.detail.id))] : [];
   } else if (v === 'security' || v === 'rules' || v === 'audit') {
-    right = [button('새로고침', () => go('#' + v))];
+    right = [button(t('api.refresh'), () => go('#' + v))];
   } else if (v === 'apis') {
-    right = [button('새로고침', () => go('#apis'), { disabled: !!s.checking }),
-      button(s.checking ? '점검 중' : '전체 점검', checkAll, { class: 'primary', disabled: !!s.checking })];
+    right = [button(t('api.refresh'), () => go('#apis'), { disabled: !!s.checking }),
+      button(s.checking ? t('api.checking') : t('api.checkAll'), checkAll, { class: 'primary', disabled: !!s.checking })];
   }
   const title = v === 'edit' ? (s.form.id ? t('title.edit') : t('title.new'))
-    : v === 'apiform' ? (s.form.id ? 'API 수정' : 'API 등록') : TITLE_KEYS[v] ? t(TITLE_KEYS[v]) : TITLES[v];
+    : v === 'apiform' ? (s.form.id ? t('api.editTitle') : t('api.add')) : TITLE_KEYS[v] ? t(TITLE_KEYS[v]) : TITLES[v];
   return h('header', { class: 'bar' }, [left, h('h1', { class: 'bar-title' }, title), h('div', { class: 'bar-actions' }, right)]);
 };
 const tabbar = () => h('nav', { class: 'tabs', 'aria-label': t('tab.aria') }, TABS.filter(([key]) => s.admin || key === 'list' || key === 'settings').map(([key, label, hash]) =>
@@ -1010,7 +1012,7 @@ createApp({ render: () => {
     header(),
     h('main', { class: editing ? 'page no-tabs' : 'page' }, [err, ...body]),
     s.view === 'list' ? button(t('btn.newPost'), () => go('#new'), { class: 'fab primary' }) : null,
-    s.view === 'apis' ? button('+ 새 API', () => go('#apinew'), { class: 'fab primary', disabled: !!s.checking }) : null,
+    s.view === 'apis' ? button(t('api.new'), () => go('#apinew'), { class: 'fab primary', disabled: !!s.checking }) : null,
     editing ? null : tabbar()]);
 } }).mount('#app');
 window.addEventListener('hashchange', route);
