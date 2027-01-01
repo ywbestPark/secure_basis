@@ -470,14 +470,16 @@ const apiItem = a => h('div', { class: 'api-item' }, [
 
 // ---- API 상세: 개요·특성·적용된 보안·쿼리 보기 ----
 // 서버(모두 ADMIN 전용): GET /api/admin/apis/{id}/detail, GET /api/admin/apis/{id}/sql, PUT /api/admin/apis/{id}/description
-const AD_METHOD = { GET: '조회', POST: '등록·실행', PUT: '수정', DELETE: '삭제' };
-const AD_ACCESS = { NONE: '로그인과 역할만 확인합니다(데이터 범위 점검 없음)', SCOPED: '데이터 범위(본인·부서·전체)를 쿼리에 적용합니다' };
-const AD_SCOPE = { ALL: '전체 데이터', DEPT: '같은 부서 데이터', SELF: '본인 데이터만' };
-const AD_SCOPE_SHORT = { SELF: '본인', DEPT: '부서', ALL: '전체' };
-const AD_MODE = { READ: '읽기', WRITE: '쓰기' };
-const AD_SOURCE = { USER_ID: '로그인한 사용자 아이디', DEPT_ID: '로그인한 사용자 부서' };
+// 읽을 때마다 번역(상수로 두면 언어를 바꿔도 남음)
+const trMap = (prefix, keys) => keys.reduce((o, k) => Object.defineProperty(o, k, { get: () => t(prefix + k) }), {});
+const AD_METHOD = trMap('d.m.', ['GET', 'POST', 'PUT', 'DELETE']);
+const AD_ACCESS = trMap('d.a.', ['NONE', 'SCOPED']);
+const AD_SCOPE = trMap('d.s.', ['ALL', 'DEPT', 'SELF']);
+const AD_SCOPE_SHORT = trMap('d.t.', ['SELF', 'DEPT', 'ALL']);
+const AD_MODE = trMap('d.q.', ['READ', 'WRITE']);
+const AD_SOURCE = trMap('d.src.', ['USER_ID', 'DEPT_ID']);
 // ? 자리에 들어가는 값: common.* 은 서버가 로그인 정보로 채우고, 나머지는 요청에서 받은 값
-const adParam = p => p.indexOf('common.') === 0 ? p + ' (서버가 채움)' : p + ' (요청에서 받은 값)';
+const adParam = p => p.indexOf('common.') === 0 ? p + ' ' + t('d.byServer') : p + ' ' + t('d.byRequest');
 
 const adBox = (title, kids) => h('section', { class: 'card' }, [h('h2', title)].concat(kids));
 const adRow = (k, v) => h('p', { class: 'kv' }, [h('span', { class: 'kv-k' }, k), h('span', { class: 'kv-v' }, v)]);
@@ -502,7 +504,7 @@ const adLoadSql = async (stmt, scope, opt) => {
   const view = s.sqlView;
   try {
     view.data = await api('GET', '/api/admin/apis/' + s.detail.id + '/sql?stmt=' + encodeURIComponent(stmt) + '&scope=' + scope + '&opt=' + opt);
-  } catch (e) { view.error = e.message || '조회하지 못했습니다'; }
+  } catch (e) { view.error = e.message || t('d.loadFail'); }
 };
 const adToggleSql = stmt => run(async () => {
   if (s.sqlView && s.sqlView.stmt === stmt) { s.sqlView = null; return; }
@@ -513,17 +515,17 @@ const adSetSql = (scope, opt) => run(async () => { await adLoadSql(s.sqlView.stm
 const adSqlPanel = () => {
   const v = s.sqlView;
   const kids = [
-    h('p', { class: 'muted small' }, '권한 점검이 쓰는 방식 그대로 펼친 SQL입니다. ? 는 값이 들어갈 자리입니다.'),
-    h('div', { class: 'seg', role: 'group', 'aria-label': '데이터 범위' },
+    h('p', { class: 'muted small' }, t('d.sqlNote')),
+    h('div', { class: 'seg', role: 'group', 'aria-label': t('d.scope') },
       ['SELF', 'DEPT', 'ALL'].map(k => adSegBtn(AD_SCOPE_SHORT[k], v.scope === k, () => adSetSql(k, v.opt)))),
-    h('div', { class: 'seg', role: 'group', 'aria-label': '선택 조건' },
-      [['off', '선택 조건 꺼짐'], ['on', '선택 조건 켜짐']].map(p => adSegBtn(p[1], v.opt === p[0], () => adSetSql(v.scope, p[0]))))];
+    h('div', { class: 'seg', role: 'group', 'aria-label': t('d.optLabel') },
+      [['off', t('d.optOff')], ['on', t('d.optOn')]].map(p => adSegBtn(p[1], v.opt === p[0], () => adSetSql(v.scope, p[0]))))];
   if (v.error) kids.push(h('p', { class: 'api-msg' }, v.error));
-  else if (!v.data) kids.push(h('p', { class: 'muted' }, '불러오는 중입니다.'));
+  else if (!v.data) kids.push(h('p', { class: 'muted' }, t('d.loading')));
   else {
     kids.push(h('pre', { class: 'sql-box' }, v.data.sql));
-    if (v.data.params.length) v.data.params.forEach((p, i) => kids.push(h('p', { class: 'sql-param' }, (i + 1) + '번째 ? : ' + adParam(p))));
-    else kids.push(h('p', { class: 'sql-param' }, '값이 들어갈 자리(?)가 없습니다.'));
+    if (v.data.params.length) v.data.params.forEach((p, i) => kids.push(h('p', { class: 'sql-param' }, t('d.param', i + 1) + adParam(p))));
+    else kids.push(h('p', { class: 'sql-param' }, t('d.noParam')));
   }
   return h('div', { class: 'sql-panel' }, kids);
 };
@@ -533,46 +535,46 @@ const adQueryRow = q => {
     h('div', { class: 'api-head' }, [
       h('span', { class: 'badge m-' + (q.mode === 'READ' ? 'GET' : 'POST') }, AD_MODE[q.mode] || q.mode),
       h('span', { class: 'api-path' }, q.stmtId)]),
-    h('small', { class: 'muted' }, '종류 ' + (q.type || '?') + ' · 지문 ' + (q.fingerprint || '점검 전')),
-    button(open ? '쿼리 닫기' : '쿼리 보기', () => adToggleSql(q.stmtId), { class: 'block' }),
+    h('small', { class: 'muted' }, t('d.type', q.type || '?') + ' · ' + t('d.print', q.fingerprint || t('d.beforeCheck'))),
+    button(open ? t('d.closeSql') : t('d.openSql'), () => adToggleSql(q.stmtId), { class: 'block' }),
     open ? adSqlPanel() : null]);
 };
 
 const apiDetailView = () => {
   const d = s.detail;
-  if (!d) return [h('p', { class: 'empty' }, '불러오는 중입니다.')];
+  if (!d) return [h('p', { class: 'empty' }, t('d.loading'))];
   const scoped = d.accessType === 'SCOPED';
-  const overview = adBox('이 API는', [
+  const overview = adBox(t('d.about'), [
     h('div', { class: 'api-head' }, [h('span', { class: 'badge m-' + d.method }, d.method), h('span', { class: 'api-path' }, d.pattern)]),
     s.descEdit === null
-      ? h('p', { class: d.description ? 'api-desc' : 'muted' }, d.description || '목적 설명이 아직 없습니다.')
-      : h('textarea', { class: 'desc-input', maxlength: 300, 'aria-label': 'API 설명', value: s.descEdit, onInput: e => { s.descEdit = e.target.value; } }),
+      ? h('p', { class: d.description ? 'api-desc' : 'muted' }, d.description || t('d.noDesc'))
+      : h('textarea', { class: 'desc-input', maxlength: 300, 'aria-label': t('api.descLabel'), value: s.descEdit, onInput: e => { s.descEdit = e.target.value; } }),
     s.descEdit === null
-      ? button(d.description ? '설명 수정' : '설명 쓰기', adStartDesc, { class: 'block' })
-      : h('div', { class: 'api-actions' }, [button('취소', adCancelDesc), button(s.saving ? '저장 중' : '저장', adSaveDesc, { class: 'primary', disabled: s.saving })])]);
-  const traits = adBox('특성', [
-    adRow('동작', AD_METHOD[d.method] || d.method),
-    adRow('접근 유형', d.accessType + ' — ' + (AD_ACCESS[d.accessType] || '')),
-    adRow('상태', scoped ? (STATUS_TEXT[d.status] || d.status) : '점검 대상 아님'),
-    adRow('마지막 점검', d.checkedAt ? kst(d.checkedAt) : '점검 기록 없음'),
-    adRow('등록 쿼리', d.queries.length + '개')]);
+      ? button(d.description ? t('d.editDesc') : t('d.writeDesc'), adStartDesc, { class: 'block' })
+      : h('div', { class: 'api-actions' }, [button(t('btn.cancel'), adCancelDesc), button(s.saving ? t('i18n.saving') : t('btn.save'), adSaveDesc, { class: 'primary', disabled: s.saving })])]);
+  const traits = adBox(t('d.traits'), [
+    adRow(t('d.action'), AD_METHOD[d.method] || d.method),
+    adRow(t('api.access'), d.accessType + ' — ' + (AD_ACCESS[d.accessType] || '')),
+    adRow(t('d.state'), scoped ? (STATUS_TEXT[d.status] || d.status) : t('d.na')),
+    adRow(t('d.last'), d.checkedAt ? kst(d.checkedAt) : t('api.never')),
+    adRow(t('d.count'), String(d.queries.length))]);
   const roleLines = d.roles.length
     ? d.roles.map(r => h('p', { class: 'kv-line' }, r.role + ' · ' + (AD_SCOPE[r.scope] || r.scope)))
-    : [h('p', { class: 'api-msg' }, '허용된 역할이 없습니다. 아무도 호출할 수 없습니다.')];
+    : [h('p', { class: 'api-msg' }, t('d.noRole'))];
   const fieldLines = d.fields.length
-    ? d.fields.map(f => h('p', { class: 'kv-line' }, f.name + ' ← ' + (AD_SOURCE[f.source] || f.source) + ' → 컬럼 ' + f.col))
-    : [h('p', { class: 'muted' }, scoped ? '필수 필드가 등록되지 않았습니다.' : '없음(데이터 범위를 적용하지 않는 API)')];
-  const security = adBox('적용된 보안', [
-    h('h3', '허용 역할과 데이터 범위'), ...roleLines,
-    h('h3', '필수 필드(서버가 채우고 쿼리에서 점검)'), ...fieldLines,
-    h('h3', '점검 결과'),
-    scoped && d.status !== 'VALID' ? h('p', { class: 'api-msg' }, '사용하려면 점검 결과가 정상이어야 합니다. 지금 상태: ' + (STATUS_TEXT[d.status] || d.status)) : null,
+    ? d.fields.map(f => h('p', { class: 'kv-line' }, f.name + ' ← ' + (AD_SOURCE[f.source] || f.source) + ' ' + t('d.col') + ' ' + f.col))
+    : [h('p', { class: 'muted' }, scoped ? t('d.noField') : t('d.noScope'))];
+  const security = adBox(t('d.security'), [
+    h('h3', t('d.roleScope')), ...roleLines,
+    h('h3', t('d.fields')), ...fieldLines,
+    h('h3', t('d.result')),
+    scoped && d.status !== 'VALID' ? h('p', { class: 'api-msg' }, t('d.mustValid') + (STATUS_TEXT[d.status] || d.status)) : null,
     ...(d.message ? String(d.message).split('; ').map(m => h('p', { class: 'api-msg' }, m)) : []),
-    d.message ? null : h('p', { class: 'kv-line' }, !scoped ? '점검 대상 아님' : d.status === 'VALID' ? '문제 없음' : '아직 점검하지 않았습니다.'),
-    h('p', { class: 'muted small' }, '모든 API 공통: 로그인(세션) 확인, 쓰기 요청의 CSRF 검사, 접속 기록(감사 로그), 이상 탐지.')]);
-  const queries = adBox('쿼리 보기', d.queries.length ? d.queries.map(q => adQueryRow(q))
-    : [h('p', { class: 'muted' }, scoped ? '등록된 쿼리가 없습니다. 수정 화면에서 쿼리를 등록하세요.'
-      : '이 API는 쿼리 등록 대상이 아니라 서버 코드가 직접 처리합니다. 그래서 여기서 SQL을 볼 수 없습니다.')]);
+    d.message ? null : h('p', { class: 'kv-line' }, !scoped ? t('d.na') : d.status === 'VALID' ? t('d.noIssue') : t('d.notYet')),
+    h('p', { class: 'muted small' }, t('d.common'))]);
+  const queries = adBox(t('d.openSql'), d.queries.length ? d.queries.map(q => adQueryRow(q))
+    : [h('p', { class: 'muted' }, scoped ? t('d.noQuery')
+      : t('d.noSql'))]);
   return [overview, traits, security, queries];
 };
 
