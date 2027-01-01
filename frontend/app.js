@@ -66,10 +66,17 @@ const i18n = reactive({ lang: 'ko', db: {}, langs: Object.keys(FILES).map(c => (
 const own = (d, k) => (d && Object.prototype.hasOwnProperty.call(d, k) ? d[k] : '');
 const t = (key, arg) => String(own(i18n.db, key) || own(FILES[i18n.lang], key) || own(FILES.en, key) || own(FILES.ko, key) || key)
   .replace('{0}', arg === undefined ? '{0}' : arg);
-// 서버(MemberService)의 한국어 거절 사유를 ko 사전에서 찾아 번역. 못 찾으면 원문 그대로
+// 서버의 한국어 오류 문구를 ko 사전(srv.*)에서 찾아 번역. {0} 은 서버가 끼워 넣은 값. 못 찾으면 원문
 const serverText = m => {
-  const key = Object.keys(FILES.ko || {}).find(k => k.indexOf('srv.') === 0 && FILES.ko[k] === m);
-  return key ? t(key) : m;
+  const key = Object.keys(FILES.ko || {}).find(k => {
+    if (k.indexOf('srv.') !== 0) return false;
+    const p = FILES.ko[k].split('{0}');
+    return p.length === 1 ? p[0] === m
+      : m.length >= p[0].length + p[1].length && m.indexOf(p[0]) === 0 && m.slice(m.length - p[1].length) === p[1];
+  });
+  if (!key) return m;
+  const p = FILES.ko[key].split('{0}');
+  return p.length === 1 ? t(key) : t(key, m.slice(p[0].length, m.length - p[1].length));
 };
 const setLang = code => {
   if (!/^[a-z]{2,3}(_[A-Z]{2})?$/.test(code)) return;   // 주소에 넣는 값이므로 형식 확인
