@@ -165,7 +165,7 @@ cleanDrafts(false);
 const clearScreen = () => {
   flushDraft(); knownUser = false; s.admin = false; s.shared = []; s.members = []; s.temp = null;
   s.posts = []; s.post = null; s.form = {}; s.apis = []; s.events = []; s.rules = []; s.options = null;
-  s.draft = null; s.draftNote = ''; s.notice = ''; s.view = 'login';
+  s.draft = null; s.draftNote = ''; s.notice = ''; s.view = 'login'; s.dec = null;
   s.cwe = { code: '', sent: '', busy: false, result: null };   // 공용 기기에 소스가 남지 않게
 };
 const autoLogout = async () => {
@@ -260,6 +260,7 @@ const route = run(async () => {
   else if (name === 'cwe') { s.view = 'cwe'; }
   else if (name === 'rules') { s.rules = await api('GET', '/api/admin/security/rules'); s.view = 'rules'; }
   else if (name === 'settings') { s.view = 'settings'; }   // 서버 호출이 없는 화면
+  else if (name.indexOf('dec') === 0) { await decRoute(name, id); }
   else if (name === 'edit' || name === 'post') {
     await loadCats(); s.post = await api('GET', '/api/posts/' + Number(id));
     if (name === 'edit') s.form = { id: s.post.postId, title: s.post.title, content: s.post.content, categoryCd: s.post.categoryCd };
@@ -879,7 +880,141 @@ const i18nView = () => {
     button(s.saving ? t('i18n.saving') : t('i18n.save', count), i18nSave, { class: 'primary block', disabled: !count || s.saving })];
 };
 
+// ---- 의사결정 도구 ----
+const DEC_NUMS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];   // 중요도·점수 범위 (서버 검증과 동일)
+const DEC_TEMPLATES = { job: ['pay', 'grow', 'life'], buy: ['price', 'use', 'last'], move: ['price', 'commute', 'around'] };
+const decBlank = () => ({ id: null, step: 0, title: '', open: false, memo: '', at: 0, current: 0, options: ['', ''],
+  factors: [0, 1, 2].map(() => ({ name: '', weight: 5, scores: [5, 5] })) });   // 가운데 값 5에서 시작
+// 'draft:' 로 시작해야 기존의 로그아웃·24시간 삭제가 함께 적용됨
+const decKey = id => (store.get('uid') ? 'draft:' + store.get('uid') + ':dec:' + (id || 'new') : null);
+const decKeep = () => { const f = s.dec.form, k = decKey(f.id); f.at = Date.now(); if (k) store.set(k, JSON.stringify(f)); };
+const decDrop = id => { const k = decKey(id); if (k) store.del(k); };
+const decDraft = id => { try { const d = JSON.parse(store.get(decKey(id))); return d && Date.now() - d.at < DRAFT_MS ? d : null; } catch (e) { return null; } };
+const decParse = row => Object.assign({}, row, JSON.parse(row.body));
+
+const decRoute = async (name, id) => {
+  if (name === 'dec' || name === 'decshared') {
+    const shared = name === 'decshared';
+    const rows = await api('GET', (shared ? '/api/shared/decisions' : '/api/decisions') + '?page=0');
+    s.dec = { shared: shared, rows: rows, page: 0, more: rows.length === 20 }; s.view = 'dec';
+  } else if (name === 'decview' || name === 'decsview') {
+    const row = await api('GET', (name === 'decsview' ? '/api/shared/decisions/' : '/api/decisions/') + Number(id));
+    // 수정 버튼은 본인 것에만: 관리자도 남의 것은 읽기 전용
+    s.dec = { item: decParse(row), shared: name === 'decsview', mine: row.ownerId === store.get('uid') }; s.view = 'decview';
+  } else {
+    let form = decBlank();
+    if (name === 'decedit') {
+      const d = decParse(await api('GET', '/api/decisions/' + Number(id)));
+      Object.assign(form, { id: d.decisionId, title: d.title, open: d.publicYn === 'Y', memo: d.memo || '', options: d.options, factors: d.factors });
+    }
+    s.dec = { form: form, draft: decDraft(form.id) }; s.view = 'decform';
+  }
+};
+const decMore = run(async () => {
+  const d = s.dec, rows = await api('GET', (d.shared ? '/api/shared/decisions' : '/api/decisions') + '?page=' + (d.page + 1));
+  d.page += 1; d.rows = d.rows.concat(rows); d.more = rows.length === 20;
+});
+const decList = () => {
+  const d = s.dec;
+  const pick = (on, key, hash) => button(t(key), () => go(hash), { class: on ? 'primary' : 'ghost', 'aria-pressed': String(on) });
+  return [h('div', { class: 'dec-row' }, [pick(!d.shared, 'dec.mine', '#dec'), pick(d.shared, 'dec.shared', '#decshared')]),
+    d.rows.length ? null : h('p', { class: 'dec-hint' }, t('dec.empty')),
+    ...d.rows.map(r => button([h('strong', r.title), h('span', { class: 'dec-hint' },
+      r.createdAt.slice(0, 10) + (d.shared ? '' : ' · ' + t(r.publicYn === 'Y' ? 'dec.open' : 'dec.closed')))],
+      () => go((d.shared ? '#decsview-' : '#decview-') + r.decisionId), { class: 'dec-card dec-item' })),
+    d.more ? button(t('dec.more'), decMore) : null,
+    button(t('dec.new'), () => go('#decnew'), { class: 'primary dec-wide' })];
+};
+
+// 100점 환산 = (중요도 x 점수의 합) / 중요도 합 x 10
+const decRank = d => {
+  const sum = d.factors.reduce((a, f) => a + f.weight, 0);
+  return d.options.map((name, i) => ({ name: name, i: i, total: Math.round(d.factors.reduce((a, f) => a + f.weight * f.scores[i], 0) / sum * 10) }))
+    .sort((a, b) => b.total - a.total);
+};
+const decView = () => {
+  const d = s.dec.item, rank = decRank(d), first = rank[0], second = rank[1];
+  const gain = f => f.weight * (f.scores[first.i] - f.scores[second.i]);
+  const strong = d.factors.slice().sort((a, b) => gain(b) - gain(a))[0];
+  const weak = d.factors.slice().sort((a, b) => a.scores[first.i] - b.scores[first.i])[0];
+  return [h('h2', d.title),
+    first.total - second.total < 5 ? h('p', { class: 'dec-card dec-warn' }, t('dec.close')) : null,   // 5점 미만은 순위를 단정하기 어려움
+    ...rank.map((r, n) => h('div', { class: n ? 'dec-card' : 'dec-card dec-first' }, [
+      h('div', { class: 'dec-between' }, [h('strong', (n + 1) + '. ' + r.name), h('strong', String(r.total))]),
+      h('progress', { max: 100, value: r.total, 'aria-label': r.name })])),
+    h('div', { class: 'dec-card' }, [
+      gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null,
+      h('p', t('dec.weak', weak.name + ' (' + weak.scores[first.i] + '/10)'))]),
+    d.memo ? h('div', { class: 'dec-card' }, [h('strong', t('dec.worst')), h('p', { class: 'dec-memo' }, d.memo)]) : null];
+};
+
+const decNumbers = (value, set, label) => h('div', { class: 'dec-nums', role: 'group', 'aria-label': label },
+  DEC_NUMS.map(n => button(String(n), () => { set(n); decKeep(); }, { class: n === value ? 'primary' : 'ghost', 'aria-pressed': String(n === value) })));
+const decInput = (tag, value, set, attrs) => h(tag, Object.assign({ class: 'dec-input', value: value, onInput: e => { set(e.target.value); decKeep(); } }, attrs));
+const decForm = () => {
+  const f = s.dec.form;
+  const remove = fn => button('✕', () => { fn(); decKeep(); }, { class: 'ghost', 'aria-label': t('btn.delete') });
+  let body;
+  if (f.step === 0) {
+    body = [h('h2', t('dec.q1')), decInput('input', f.title, v => { f.title = v; }, { maxlength: 200, placeholder: t('dec.q1hint') }),
+      h('div', { class: 'dec-row' }, Object.keys(DEC_TEMPLATES).map(k => button(t('dec.tpl.' + k), () => {
+        f.title = f.title || t('dec.tpl.' + k);
+        f.factors = DEC_TEMPLATES[k].map(x => ({ name: t('dec.f.' + x), weight: 5, scores: f.options.map(() => 5) })); decKeep();
+      })))];
+  } else if (f.step === 1) {
+    body = [h('h2', t('dec.q2')), ...f.options.map((o, i) => h('div', { class: 'dec-line' }, [
+      decInput('input', o, v => { f.options[i] = v; }, { maxlength: 50, placeholder: t('dec.option') + ' ' + (i + 1) }),
+      f.options.length > 2 ? remove(() => { f.options.splice(i, 1); f.factors.forEach(x => x.scores.splice(i, 1)); }) : null])),
+      f.options.length < 5 ? button('+ ' + t('dec.option'), () => { f.options.push(''); f.factors.forEach(x => x.scores.push(5)); decKeep(); }) : null];
+  } else if (f.step === 2) {
+    body = [h('h2', t('dec.q3')), ...f.factors.map((x, i) => h('div', { class: 'dec-card' }, [
+      h('div', { class: 'dec-line' }, [decInput('input', x.name, v => { x.name = v; }, { maxlength: 50, placeholder: t('dec.factor') + ' ' + (i + 1) }),
+        f.factors.length > 3 ? remove(() => { f.factors.splice(i, 1); }) : null]),
+      h('p', { class: 'dec-hint' }, t('dec.weight')), decNumbers(x.weight, n => { x.weight = n; }, t('dec.weight'))])),
+      f.factors.length < 10 ? button('+ ' + t('dec.factor'), () => { f.factors.push({ name: '', weight: 5, scores: f.options.map(() => 5) }); decKeep(); }) : null];
+  } else {
+    const x = f.factors[f.current], last = f.current === f.factors.length - 1;
+    body = [h('h2', t('dec.q4', x.name)), h('p', { class: 'dec-hint' }, (f.current + 1) + ' / ' + f.factors.length),
+      ...f.options.map((o, i) => h('div', { class: 'dec-card' }, [h('strong', o), decNumbers(x.scores[i], n => { x.scores[i] = n; }, o)])),
+      last ? h('h2', t('dec.worst')) : null,
+      last ? decInput('textarea', f.memo, v => { f.memo = v; }, { maxlength: 1000, rows: 3 }) : null,
+      last ? h('div', { class: 'dec-row' }, [false, true].map(v => button(t(v ? 'dec.open' : 'dec.closed'), () => { f.open = v; decKeep(); },
+        { class: f.open === v ? 'primary' : 'ghost', 'aria-pressed': String(f.open === v) }))) : null];
+  }
+  const end = f.step === 3 && f.current === f.factors.length - 1;
+  return [s.dec.draft ? h('div', { class: 'dec-card' }, [h('p', t('dec.draft')), h('div', { class: 'dec-row' }, [
+      button(t('dec.resume'), () => { s.dec.form = s.dec.draft; s.dec.draft = null; }, { class: 'primary' }),
+      button(t('btn.delete'), () => { decDrop(f.id); s.dec.draft = null; })])]) : null,
+    h('progress', { max: 4, value: f.step + 1, 'aria-label': (f.step + 1) + ' / 4' }), ...body,
+    h('div', { class: 'dec-row dec-nav' }, [
+      f.step ? button(t('dec.prev'), () => { s.error = ''; if (f.step === 3 && f.current) f.current -= 1; else f.step -= 1; }) : null,
+      button(t(end ? (s.saving ? 'i18n.saving' : 'btn.save') : 'dec.next'), end ? decSave : decNext, { class: 'primary', disabled: !!s.saving })])];
+};
+const decNext = () => {
+  const f = s.dec.form, blank = v => !String(v).trim();
+  const bad = (f.step === 0 && blank(f.title)) || (f.step === 1 && f.options.some(blank)) || (f.step === 2 && f.factors.some(x => blank(x.name)));
+  s.error = bad ? t('dec.fill') : '';
+  if (bad) return;
+  if (f.step === 3) f.current += 1; else { f.step += 1; f.current = 0; }
+  window.scrollTo(0, 0);
+};
+const decSave = run(async () => {
+  if (s.saving) return;   // 두 번 눌러 중복 저장되는 것 방지
+  const f = s.dec.form;
+  const body = { title: f.title, open: f.open, data: { options: f.options, factors: f.factors, memo: f.memo } };
+  s.saving = true;
+  try {
+    const id = f.id ? (await api('PUT', '/api/decisions/' + f.id, body), f.id) : (await api('POST', '/api/decisions', body)).decisionId;
+    decDrop(f.id); go('#decview-' + id);
+  } finally { s.saving = false; }
+});
+const decDelete = run(async () => {
+  if (!confirm(t('confirm.delete'))) return;
+  await api('DELETE', '/api/decisions/' + s.dec.item.decisionId); decDrop(s.dec.item.decisionId); go('#dec');
+});
+
 const views = {
+  dec: decList, decview: decView, decform: decForm,
   i18n: () => i18nView(),
   codes: () => codesView(),
   security: () => [secTabs(), ...s.events.map(eventItem),
@@ -964,12 +1099,17 @@ const views = {
 // ---- 공통 틀: 상단바(제목, 현재 화면의 동작), 하단 탭(주 메뉴), 새 글 버튼 ----
 const TITLES = { list: '게시판', read: '글 읽기', settings: '설정', shared: '게시판', sread: '글 읽기', signup: '회원 가입' };
 // 회원 화면 제목만 사전 사용(관리 화면 제목은 TITLES 그대로)
-const TITLE_KEYS = { security: 'tab.security', rules: 'tab.security', audit: 'tab.security', cwe: 'tab.security', apis: 'tab.apis', apidetail: 'api.detailTitle', codes: 'set.codes', members: 'set.membersBtn', i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
-const TABS = [['list', '게시판', '#list'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
-const tabOf = v => (v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' || v === 'i18n' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
+const TITLE_KEYS = { dec: 'tab.decision', decview: 'tab.decision', decform: 'tab.decision', security: 'tab.security', rules: 'tab.security', audit: 'tab.security', cwe: 'tab.security', apis: 'tab.apis', apidetail: 'api.detailTitle', codes: 'set.codes', members: 'set.membersBtn', i18n: 'i18n.title', list: 'tab.list', shared: 'tab.list', read: 'title.read', sread: 'title.read', settings: 'tab.settings' };
+const TABS = [['list', '게시판', '#list'], ['decision', '결정', '#dec'], ['apis', 'API 관리', '#apis'], ['security', '보안', '#security'], ['settings', '설정', '#settings']];
+const tabOf = v => (v.indexOf('dec') === 0 ? 'decision' : v === 'read' || v === 'shared' || v === 'sread' ? 'list' : v === 'rules' || v === 'audit' || v === 'cwe' ? 'security' : v === 'members' || v === 'codes' || v === 'i18n' ? 'settings' : v === 'apidetail' ? 'apis' : v);   // 글 읽기 중에도 게시판 탭이 선택된 상태
 const header = () => {
   const v = s.view; let left = null, right = [];
-  if (v === 'read') {
+  if (v === 'decform') {
+    left = button(t('btn.cancel'), () => go('#dec'), { class: 'ghost' });   // 쓰던 내용은 임시 저장에 남음
+  } else if (v === 'decview') {
+    left = button(t('btn.list'), () => go(s.dec.shared ? '#decshared' : '#dec'), { class: 'ghost' });
+    right = !s.dec.shared && s.dec.mine ? [button(t('btn.edit'), () => go('#decedit-' + s.dec.item.decisionId)), button(t('btn.delete'), decDelete, { class: 'danger' })] : [];
+  } else if (v === 'read') {
     left = button(t('btn.list'), () => go('#list'), { class: 'ghost' });
     right = [button(t('btn.edit'), () => go('#edit-' + s.post.postId)), button(t('btn.delete'), remove, { class: 'danger' })];
     if (s.isPublic && catOf(s.post.categoryCd).attr1 === 'Y') right.unshift(button(s.isPublic === 'Y' ? t('btn.public') : t('btn.private'), togglePublic));
@@ -996,7 +1136,7 @@ const header = () => {
     : v === 'apiform' ? (s.form.id ? t('api.editTitle') : t('api.add')) : TITLE_KEYS[v] ? t(TITLE_KEYS[v]) : TITLES[v];
   return h('header', { class: 'bar' }, [left, h('h1', { class: 'bar-title' }, title), h('div', { class: 'bar-actions' }, right)]);
 };
-const tabbar = () => h('nav', { class: 'tabs', 'aria-label': t('tab.aria') }, TABS.filter(([key]) => s.admin || key === 'list' || key === 'settings').map(([key, label, hash]) =>
+const tabbar = () => h('nav', { class: 'tabs', 'aria-label': t('tab.aria') }, TABS.filter(([key]) => s.admin || key === 'list' || key === 'decision' || key === 'settings').map(([key, label, hash]) =>
   h('button', { type: 'button', class: 'tab', 'aria-current': tabOf(s.view) === key ? 'page' : null, onClick: () => go(hash) }, t('tab.' + key))));
 
 const BARE = ['loading', 'error', 'login', 'signup'];   // 상단바·탭 없이 가운데에 보이는 화면
@@ -1004,7 +1144,7 @@ createApp({ render: () => {
   const err = s.error ? h('p', { class: 'error', role: 'alert' }, s.error) : null;
   const body = views[s.view]();
   if (BARE.includes(s.view)) return h('main', { class: 'bare' }, [err, ...body]);
-  const editing = s.view === 'edit' || s.view === 'apiform';   // 글을 쓰는 중에는 탭과 새 글 버튼을 숨겨 실수로 이동하는 것을 막음
+  const editing = s.view === 'edit' || s.view === 'decform' || s.view === 'apiform';   // 글을 쓰는 중에는 탭과 새 글 버튼을 숨겨 실수로 이동하는 것을 막음
   return h('div', { class: 'shell' }, [
     header(),
     h('main', { class: editing ? 'page no-tabs' : 'page' }, [err, ...body]),

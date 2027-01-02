@@ -214,3 +214,21 @@ input, textarea {
 
 /* step28 다국어 관리: 글자 16px 이상이면 iOS 가 입력 시 화면을 확대하지 않음 */
 .i18n-input { width: 100%; box-sizing: border-box; font-size: 16px; padding: 8px; }
+
+/* 의사결정 도구. 색은 기존 변수를 써서 다크 모드를 따라감 */
+.dec-card { display: block; width: 100%; box-sizing: border-box; margin: 10px 0; padding: 12px; background: var(--surface); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius); }
+.dec-item { text-align: left; }
+.dec-item span { display: block; }
+.dec-first { border: 2px solid var(--primary); }
+.dec-warn { border-color: var(--danger); }
+.dec-hint { color: var(--muted); font-size: .9rem; }
+.dec-row, .dec-line { display: flex; gap: 8px; margin: 10px 0; flex-wrap: wrap; }
+.dec-row > button { flex: 1; min-height: 44px; }   /* 44px: 손가락으로 누르기 편한 최소 높이 */
+.dec-line { flex-wrap: nowrap; }
+.dec-between { display: flex; justify-content: space-between; gap: 8px; }
+.dec-input { width: 100%; box-sizing: border-box; font-size: 16px; }   /* 16px 미만이면 iOS 가 화면을 확대함 */
+.dec-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }   /* 한 줄 5개: 좁은 화면에서도 누를 수 있음 */
+.dec-nums button { min-height: 40px; padding: 0; }
+.dec-wide { width: 100%; min-height: 48px; margin-top: 12px; }
+.dec-memo { white-space: pre-wrap; }
+progress { width: 100%; height: 10px; accent-color: var(--primary); }
