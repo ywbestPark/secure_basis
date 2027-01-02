@@ -26,4 +26,16 @@
   <update id="privatize">
     UPDATE BOARD_POST SET PUBLIC_YN = 'N' WHERE POST_ID = #{id} AND NOT EXISTS (SELECT 1 FROM COM_CODE c WHERE c.GRP_ID = 'BOARD_CATE' AND c.CODE = BOARD_POST.CATEGORY_CD AND c.ATTR1 = 'Y')
   </update>
+  <!-- 공개 의사결정: PUBLIC_YN = 'Y' 고정, 작성자 ID는 내보내지 않음 -->
+  <select id="decisionList" resultType="com.example.app.decision.DecisionRow">
+    SELECT DECISION_ID AS "decisionId", TITLE AS "title",
+           TO_CHAR(CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+      FROM DECISION_NOTE WHERE DEL_YN = 'N' AND PUBLIC_YN = 'Y'
+     ORDER BY DECISION_ID DESC OFFSET #{offset} ROWS FETCH NEXT 20 ROWS ONLY
+  </select>
+  <select id="decisionOne" resultType="com.example.app.decision.DecisionRow">
+    SELECT DECISION_ID AS "decisionId", TITLE AS "title", BODY AS "body",
+           TO_CHAR(CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
+      FROM DECISION_NOTE WHERE DEL_YN = 'N' AND PUBLIC_YN = 'Y' AND DECISION_ID = #{id}
+  </select>
 </mapper>
