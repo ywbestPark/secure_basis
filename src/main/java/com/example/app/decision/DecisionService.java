@@ -43,7 +43,8 @@ public class DecisionService {
         var masked = new DecisionController.Data(
                 d.options().stream().map(Masker::mask).toList(),
                 d.factors().stream().map(f -> new DecisionController.Factor(Masker.mask(f.name()), f.weight(), f.scores())).toList(),
-                d.memo() == null ? "" : Masker.mask(d.memo()));
+                d.memo() == null ? "" : Masker.mask(d.memo()),
+                d.risks() == null ? List.of() : d.risks());
         DecisionParam p = id(id);
         String title = Masker.mask(w.title());
         p.title = title.substring(0, Math.min(title.length(), 200));   // 마스킹 후 길이 초과 방지

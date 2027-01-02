@@ -884,7 +884,7 @@ const i18nView = () => {
 const DEC_NUMS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];   // 중요도·점수 범위 (서버 검증과 동일)
 const DEC_TEMPLATES = { job: ['pay', 'grow', 'life'], buy: ['price', 'use', 'last'], move: ['price', 'commute', 'around'] };
 const decBlank = () => ({ id: null, step: 0, title: '', open: false, memo: '', at: 0, current: 0, options: ['', ''],
-  factors: [0, 1, 2].map(() => ({ name: '', weight: 5, scores: [5, 5] })) });   // 가운데 값 5에서 시작
+  risks: [], factors: [0, 1, 2].map(() => ({ name: '', weight: 6, scores: [6, 6] })) });   // 가운데 값 5에서 시작
 // 'draft:' 로 시작해야 기존의 로그아웃·24시간 삭제가 함께 적용됨
 const decKey = id => (store.get('uid') ? 'draft:' + store.get('uid') + ':dec:' + (id || 'new') : null);
 const decKeep = () => { const f = s.dec.form, k = decKey(f.id); f.at = Date.now(); if (k) store.set(k, JSON.stringify(f)); };
@@ -905,7 +905,7 @@ const decRoute = async (name, id) => {
     let form = decBlank();
     if (name === 'decedit') {
       const d = decParse(await api('GET', '/api/decisions/' + Number(id)));
-      Object.assign(form, { id: d.decisionId, title: d.title, open: d.publicYn === 'Y', memo: d.memo || '', options: d.options, factors: d.factors });
+      Object.assign(form, { id: d.decisionId, title: d.title, open: d.publicYn === 'Y', memo: d.memo || '', risks: d.risks || [], options: d.options, factors: d.factors });
     }
     s.dec = { form: form, draft: decDraft(form.id) }; s.view = 'decform';
   }
@@ -917,7 +917,8 @@ const decMore = run(async () => {
 const decList = () => {
   const d = s.dec;
   const pick = (on, key, hash) => button(t(key), () => go(hash), { class: on ? 'primary' : 'ghost', 'aria-pressed': String(on) });
-  return [h('div', { class: 'dec-row' }, [pick(!d.shared, 'dec.mine', '#dec'), pick(d.shared, 'dec.shared', '#decshared')]),
+  return [h('p', { class: 'dec-card' }, t('dec.how')),
+    h('div', { class: 'dec-row' }, [pick(!d.shared, 'dec.mine', '#dec'), pick(d.shared, 'dec.shared', '#decshared')]),
     d.rows.length ? null : h('p', { class: 'dec-hint' }, t('dec.empty')),
     ...d.rows.map(r => button([h('strong', r.title), h('span', { class: 'dec-hint' },
       r.createdAt.slice(0, 10) + (d.shared ? '' : ' · ' + t(r.publicYn === 'Y' ? 'dec.open' : 'dec.closed')))],
@@ -933,61 +934,75 @@ const decRank = d => {
     .sort((a, b) => b.total - a.total);
 };
 const decView = () => {
-  const d = s.dec.item, rank = decRank(d), first = rank[0], second = rank[1];
+  const d = s.dec.item, rank = decRank(d), safe = decSafe(d), first = safe[0], second = safe[1], risks = d.risks || [];
   const gain = f => f.weight * (f.scores[first.i] - f.scores[second.i]);
-  const strong = d.factors.slice().sort((a, b) => gain(b) - gain(a))[0];
-  const weak = d.factors.slice().sort((a, b) => a.scores[first.i] - b.scores[first.i])[0];
+  const strong = second ? d.factors.slice().sort((a, b) => gain(b) - gain(a))[0] : null;
+  const weak = first ? d.factors.slice().sort((a, b) => a.scores[first.i] - b.scores[first.i])[0] : null;
   return [h('h2', d.title),
-    first.total - second.total < 5 ? h('p', { class: 'dec-card dec-warn' }, t('dec.close')) : null,   // 5점 미만은 순위를 단정하기 어려움
-    ...rank.map((r, n) => h('div', { class: n ? 'dec-card' : 'dec-card dec-first' }, [
-      h('div', { class: 'dec-between' }, [h('strong', (n + 1) + '. ' + r.name), h('strong', String(r.total))]),
+    h('div', { class: first ? 'dec-card dec-first' : 'dec-card dec-warn' }, first ? [h('h2', t('dec.pick', first.name)),
+      h('p', t(risks[first.i] === 'ok' ? 'dec.risk.ok' : 'dec.unchecked'))] : [h('p', t('dec.none'))]),
+    second && first.total - second.total < 5 ? h('p', { class: 'dec-card dec-warn' }, t('dec.close')) : null,
+    ...rank.map(r => h('div', { class: 'dec-card' }, [
+      h('div', { class: 'dec-between' }, [h('strong', r.name + (risks[r.i] === 'no' ? ' · ' + t('dec.out') : '')), h('strong', String(r.total))]),
       h('progress', { max: 100, value: r.total, 'aria-label': r.name })])),
-    h('div', { class: 'dec-card' }, [
-      gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null,
-      h('p', t('dec.weak', weak.name + ' (' + weak.scores[first.i] + '/10)'))]),
+    first ? h('div', { class: 'dec-card' }, [strong && gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null, h('p', t('dec.weak', weak.name))]) : null,
     d.memo ? h('div', { class: 'dec-card' }, [h('strong', t('dec.worst')), h('p', { class: 'dec-memo' }, d.memo)]) : null];
 };
 
-const decNumbers = (value, set, label) => h('div', { class: 'dec-nums', role: 'group', 'aria-label': label },
-  DEC_NUMS.map(n => button(String(n), () => { set(n); decKeep(); }, { class: n === value ? 'primary' : 'ghost', 'aria-pressed': String(n === value) })));
+// 말로 고르는 5단계. 저장값은 2,4,6,8,10 (기존 1~10 범위 그대로)
+const decNumbers = (value, set, label, kind) => h('div', { class: 'dec-levels', role: 'group', 'aria-label': label },
+  [1, 2, 3, 4, 5].map(n => { const on = Math.ceil(value / 2) === n;
+    return button(t('dec.' + kind + n), () => { set(n * 2); decKeep(); }, { class: on ? 'primary' : 'ghost', 'aria-pressed': String(on) }); }));
 const decInput = (tag, value, set, attrs) => h(tag, Object.assign({ class: 'dec-input', value: value, onInput: e => { set(e.target.value); decKeep(); } }, attrs));
+// 추천 = 감당하기 어렵다고 한 것을 뺀 최고 점수
+const decSafe = d => decRank(d).filter(r => (d.risks || [])[r.i] !== 'no');
 const decForm = () => {
   const f = s.dec.form;
+  f.risks = f.risks || [];
   const remove = fn => button('✕', () => { fn(); decKeep(); }, { class: 'ghost', 'aria-label': t('btn.delete') });
+  const head = (q, help) => [h('h2', q), h('p', { class: 'dec-hint' }, help)];
   let body;
   if (f.step === 0) {
-    body = [h('h2', t('dec.q1')), decInput('input', f.title, v => { f.title = v; }, { maxlength: 200, placeholder: t('dec.q1hint') }),
+    body = [...head(t('dec.q1'), t('dec.help1')), decInput('input', f.title, v => { f.title = v; }, { maxlength: 200, placeholder: t('dec.q1hint') }),
       h('div', { class: 'dec-row' }, Object.keys(DEC_TEMPLATES).map(k => button(t('dec.tpl.' + k), () => {
         f.title = f.title || t('dec.tpl.' + k);
-        f.factors = DEC_TEMPLATES[k].map(x => ({ name: t('dec.f.' + x), weight: 5, scores: f.options.map(() => 5) })); decKeep();
+        f.factors = DEC_TEMPLATES[k].map(x => ({ name: t('dec.f.' + x), weight: 6, scores: f.options.map(() => 6) })); decKeep();
       })))];
   } else if (f.step === 1) {
-    body = [h('h2', t('dec.q2')), ...f.options.map((o, i) => h('div', { class: 'dec-line' }, [
+    body = [...head(t('dec.q2'), t('dec.help2')), ...f.options.map((o, i) => h('div', { class: 'dec-line' }, [
       decInput('input', o, v => { f.options[i] = v; }, { maxlength: 50, placeholder: t('dec.option') + ' ' + (i + 1) }),
-      f.options.length > 2 ? remove(() => { f.options.splice(i, 1); f.factors.forEach(x => x.scores.splice(i, 1)); }) : null])),
-      f.options.length < 5 ? button('+ ' + t('dec.option'), () => { f.options.push(''); f.factors.forEach(x => x.scores.push(5)); decKeep(); }) : null];
+      f.options.length > 2 ? remove(() => { f.options.splice(i, 1); f.risks.splice(i, 1); f.factors.forEach(x => x.scores.splice(i, 1)); }) : null])),
+      f.options.length < 5 ? button('+ ' + t('dec.option'), () => { f.options.push(''); f.factors.forEach(x => x.scores.push(6)); decKeep(); }) : null];
   } else if (f.step === 2) {
-    body = [h('h2', t('dec.q3')), ...f.factors.map((x, i) => h('div', { class: 'dec-card' }, [
+    body = [...head(t('dec.q3'), t('dec.help3')), ...f.factors.map((x, i) => h('div', { class: 'dec-card' }, [
       h('div', { class: 'dec-line' }, [decInput('input', x.name, v => { x.name = v; }, { maxlength: 50, placeholder: t('dec.factor') + ' ' + (i + 1) }),
         f.factors.length > 3 ? remove(() => { f.factors.splice(i, 1); }) : null]),
-      h('p', { class: 'dec-hint' }, t('dec.weight')), decNumbers(x.weight, n => { x.weight = n; }, t('dec.weight'))])),
-      f.factors.length < 10 ? button('+ ' + t('dec.factor'), () => { f.factors.push({ name: '', weight: 5, scores: f.options.map(() => 5) }); decKeep(); }) : null];
+      decNumbers(x.weight, n => { x.weight = n; }, t('dec.weight'), 'w')])),
+      f.factors.length < 10 ? button('+ ' + t('dec.factor'), () => { f.factors.push({ name: '', weight: 6, scores: f.options.map(() => 6) }); decKeep(); }) : null];
+  } else if (f.step === 3) {
+    const x = f.factors[f.current];
+    body = [...head(t('dec.q4', x.name), t('dec.help4')), h('p', { class: 'dec-hint' }, (f.current + 1) + ' / ' + f.factors.length),
+      ...f.options.map((o, i) => h('div', { class: 'dec-card' }, [h('strong', o), decNumbers(x.scores[i], n => { x.scores[i] = n; }, o, 's')]))];
   } else {
-    const x = f.factors[f.current], last = f.current === f.factors.length - 1;
-    body = [h('h2', t('dec.q4', x.name)), h('p', { class: 'dec-hint' }, (f.current + 1) + ' / ' + f.factors.length),
-      ...f.options.map((o, i) => h('div', { class: 'dec-card' }, [h('strong', o), decNumbers(x.scores[i], n => { x.scores[i] = n; }, o)])),
-      last ? h('h2', t('dec.worst')) : null,
-      last ? decInput('textarea', f.memo, v => { f.memo = v; }, { maxlength: 1000, rows: 3 }) : null,
-      last ? h('div', { class: 'dec-row' }, [false, true].map(v => button(t(v ? 'dec.open' : 'dec.closed'), () => { f.open = v; decKeep(); },
-        { class: f.open === v ? 'primary' : 'ghost', 'aria-pressed': String(f.open === v) }))) : null];
+    const top = decSafe(f)[0];
+    const answer = (i, v) => { f.risks = f.options.map((o, k) => (k === i ? v : f.risks[k] || '')); decKeep(); };
+    body = [...head(t('dec.q5'), t('dec.help5')),
+      ...decRank(f).filter(r => f.risks[r.i] === 'no').map(r => h('div', { class: 'dec-card dec-warn' }, [
+        h('p', r.name + ' · ' + t('dec.out')), button(t('dec.undo'), () => answer(r.i, ''))])),
+      top ? h('div', { class: 'dec-card dec-first' }, [h('p', t('dec.ask', top.name)), h('div', { class: 'dec-row' }, ['ok', 'no'].map(v =>
+        button(t('dec.risk.' + v), () => answer(top.i, v), { class: f.risks[top.i] === v ? 'primary' : 'ghost', 'aria-pressed': String(f.risks[top.i] === v) })))])
+        : h('p', { class: 'dec-card dec-warn' }, t('dec.none')),
+      decInput('textarea', f.memo, v => { f.memo = v; }, { maxlength: 1000, rows: 3, placeholder: t('dec.memohint') }),
+      h('div', { class: 'dec-row' }, [false, true].map(v => button(t(v ? 'dec.open' : 'dec.closed'), () => { f.open = v; decKeep(); },
+        { class: f.open === v ? 'primary' : 'ghost', 'aria-pressed': String(f.open === v) })))];
   }
-  const end = f.step === 3 && f.current === f.factors.length - 1;
+  const end = f.step === 4;
   return [s.dec.draft ? h('div', { class: 'dec-card' }, [h('p', t('dec.draft')), h('div', { class: 'dec-row' }, [
       button(t('dec.resume'), () => { s.dec.form = s.dec.draft; s.dec.draft = null; }, { class: 'primary' }),
       button(t('btn.delete'), () => { decDrop(f.id); s.dec.draft = null; })])]) : null,
-    h('progress', { max: 4, value: f.step + 1, 'aria-label': (f.step + 1) + ' / 4' }), ...body,
+    h('progress', { max: 5, value: f.step + 1, 'aria-label': (f.step + 1) + ' / 5' }), ...body,
     h('div', { class: 'dec-row dec-nav' }, [
-      f.step ? button(t('dec.prev'), () => { s.error = ''; if (f.step === 3 && f.current) f.current -= 1; else f.step -= 1; }) : null,
+      f.step ? button(t('dec.prev'), () => { s.error = ''; if (f.step === 3 && f.current) f.current -= 1; else { f.step -= 1; if (f.step === 3) f.current = f.factors.length - 1; } }) : null,
       button(t(end ? (s.saving ? 'i18n.saving' : 'btn.save') : 'dec.next'), end ? decSave : decNext, { class: 'primary', disabled: !!s.saving })])];
 };
 const decNext = () => {
@@ -995,13 +1010,13 @@ const decNext = () => {
   const bad = (f.step === 0 && blank(f.title)) || (f.step === 1 && f.options.some(blank)) || (f.step === 2 && f.factors.some(x => blank(x.name)));
   s.error = bad ? t('dec.fill') : '';
   if (bad) return;
-  if (f.step === 3) f.current += 1; else { f.step += 1; f.current = 0; }
+  if (f.step === 3 && f.current < f.factors.length - 1) f.current += 1; else { f.step += 1; f.current = 0; }
   window.scrollTo(0, 0);
 };
 const decSave = run(async () => {
   if (s.saving) return;   // 두 번 눌러 중복 저장되는 것 방지
   const f = s.dec.form;
-  const body = { title: f.title, open: f.open, data: { options: f.options, factors: f.factors, memo: f.memo } };
+  const body = { title: f.title, open: f.open, data: { options: f.options, factors: f.factors, memo: f.memo, risks: f.options.map((o, i) => (f.risks || [])[i] || '') } };
   s.saving = true;
   try {
     const id = f.id ? (await api('PUT', '/api/decisions/' + f.id, body), f.id) : (await api('POST', '/api/decisions', body)).decisionId;
