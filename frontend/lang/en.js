@@ -365,7 +365,7 @@
   "dec.f.commute": "Commute",
   "dec.f.around": "Neighborhood",
   "dec.how": "Write your dilemma and answer 5 steps. We score the choices for you.",
-  "dec.help1": "One line is enough, or tap an example below.",
+  "dec.help1": "Pick an area and a situation; the rest is filled in.",
   "dec.help2": "List what you can choose. “Stay as is” counts too.",
   "dec.help3": "Add at least three and tap how much each matters.",
   "dec.help4": "Rate how satisfied you are. Lower cost or time means “Great”.",
@@ -389,5 +389,10 @@
   "dec.s2": "Weak",
   "dec.s3": "OK",
   "dec.s4": "Good",
-  "dec.s5": "Great"
+  "dec.s5": "Great",
+  "dec.lang": "en",
+  "dec.own": "Not listed? Type your own.",
+  "dec.friend": "Before scoring: what would you tell a close friend?",
+  "dec.safety": "If there is violence or a threat, skip scoring and get help first.",
+  "dec.tip": "If the suggestion feels wrong, check for a missing factor. If it feels right, take a small first step this week."
 };

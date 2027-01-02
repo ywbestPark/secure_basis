@@ -946,7 +946,8 @@ const decView = () => {
       h('div', { class: 'dec-between' }, [h('strong', r.name + (risks[r.i] === 'no' ? ' · ' + t('dec.out') : '')), h('strong', String(r.total))]),
       h('progress', { max: 100, value: r.total, 'aria-label': r.name })])),
     first ? h('div', { class: 'dec-card' }, [strong && gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null, h('p', t('dec.weak', weak.name))]) : null,
-    d.memo ? h('div', { class: 'dec-card' }, [h('strong', t('dec.worst')), h('p', { class: 'dec-memo' }, d.memo)]) : null];
+    d.memo ? h('div', { class: 'dec-card' }, [h('strong', t('dec.worst')), h('p', { class: 'dec-memo' }, d.memo)]) : null,
+    first ? h('p', { class: 'dec-card' }, t('dec.tip')) : null];
 };
 
 // 말로 고르는 5단계. 저장값은 2,4,6,8,10 (기존 1~10 범위 그대로)
@@ -956,6 +957,34 @@ const decNumbers = (value, set, label, kind) => h('div', { class: 'dec-levels', 
 const decInput = (tag, value, set, attrs) => h(tag, Object.assign({ class: 'dec-input', value: value, onInput: e => { set(e.target.value); decKeep(); } }, attrs));
 // 추천 = 감당하기 어렵다고 한 것을 뺀 최고 점수
 const decSafe = d => decRank(d).filter(r => (d.risks || [])[r.i] !== 'no');
+// 상황 목록: '상황|선택지,...|따져 볼 것,...' (일본어·중국어 화면은 영어 목록 사용)
+const DEC_BOOK = {
+  ko: { opts: ['한다', '지금 그대로', '살짝 해 보기', '나중에 다시 정하기'], facs: ['비용', '시간', '마음의 편안함', '후회 가능성', '가족에게 좋은지', '성장'], cats: [
+    ['일', ['이직|지금 회사 남기,이직하기,부서 이동,6개월 준비하기|수입,성장,일과 삶의 균형', '퇴사|계속 다니기,휴직하기,구한 뒤 퇴사,바로 퇴사|생활비,건강과 마음,다음 계획', '부서 이동|그대로 있기,이동 신청,겸해서 해 보기|하고 싶은 일,함께할 사람,성장', '부업·창업|안 하기,주말에 작게 시험,부업으로 하기,전업 창업|위험,시간,하고 싶은 정도']],
+    ['돈', ['큰 구매|새것 사기,중고 사기,빌려 쓰기,안 사기|비용,자주 쓸지,오래 쓸지', '차 바꾸기|지금 차 타기,중고차,새 차,차 없이 지내기|비용,안전,편리함', '구독 정리|모두 유지,일부 해지,한 달 끊어 보기|비용,자주 쓰는지,대신할 것', '여윳돈 쓰기|비상금,빚 갚기,나를 위해 쓰기,가족과 쓰기|안심,만족,나중의 도움']],
+    ['집', ['이사|지금 집 유지,이사하기,고쳐 살기,계약 끝까지 미루기|비용,통근,주변 환경', '집 고치기|그대로 살기,일부만 수리,전체 수리|비용,불편 해소,공사 부담', '집안일 나누기|지금처럼,담당 정하기,번갈아 하기,가전·서비스 쓰기|공평함,지속 가능성,비용', '반려동물|키우지 않기,임시 보호 해 보기,입양하기|돌볼 시간,비용,가족 동의']],
+    ['관계', ['거리 두기|지금처럼,만남 줄이기,솔직히 말해 보기,잠시 쉬기|마음의 편안함,관계의 소중함,후회 가능성', '서운함 말하기|직접 말하기,글로 전하기,때를 기다리기,넘어가기|관계 회복,내 마음,갈등 위험', '부탁 거절|들어주기,일부만 돕기,대안 알려 주기,거절하기|내 여유,관계,후회 가능성', '먼저 화해|먼저 연락,만나서 사과,시간 두기,기다리기|관계의 소중함,마음의 편안함,진심 전달']],
+    ['부부·가족', ['맞벌이·외벌이|맞벌이,외벌이,시간제로 일하기|가계,아이 돌봄,각자의 만족', '명절 일정|양가 모두,번갈아 가기,짧게 들르기,집에서 쉬기|가족 마음,이동 부담,부부 만족', '부모님 모시기|함께 살기,가까이 살기,방문 돌봄,전문 시설|부모님 뜻,돌봄 가능성,비용', '자녀 학원|다니기,한 과목만,집에서 공부,쉬어 보기|아이 의사,효과,비용']],
+    ['나', ['공부 시작|학원,온라인 강의,책으로 혼자,나중에|꾸준히 할 수 있는지,비용,도움', '운동 고르기|걷기·달리기,헬스장,단체 운동,홈트|재미,꾸준함,비용', '주말 보내기|쉬기,가족과 나들이,배우기,밀린 일|회복,즐거움,보람', '계속할까|계속하기,방식 바꾸기,잠시 쉬기,그만두기|의미,부담,후회 가능성']]] },
+  en: { opts: ['Do it', 'Keep as is', 'Try a little', 'Decide later'], facs: ['Cost', 'Time', 'Peace of mind', 'Risk of regret', 'Good for family', 'Growth'], cats: [
+    ['Work', ['Change jobs|Stay,Move to a new company,Transfer inside,Prepare 6 months|Income,Growth,Work-life balance', 'Quit|Stay,Take leave,Quit after finding a job,Quit now|Living costs,Health,Next plan', 'Team move|Stay,Apply to move,Help part-time first|Work I want,People,Growth', 'Side business|Skip,Weekend test,Side job,Full-time startup|Risk,Time,Motivation']],
+    ['Money', ['Big purchase|Buy new,Buy used,Rent,Do not buy|Cost,How often used,Durability', 'Change car|Keep,Used car,New car,No car|Cost,Safety,Convenience', 'Subscriptions|Keep all,Cancel some,Pause one month|Cost,Usage,Alternatives', 'Spare money|Emergency fund,Pay debt,Spend on me,Spend with family|Security,Joy,Future benefit']],
+    ['Home', ['Move|Stay,Move,Renovate,Wait until lease ends|Cost,Commute,Neighborhood', 'Repairs|Leave it,Partial repair,Full renovation|Cost,Comfort,Hassle', 'Chores|As now,Assign,Take turns,Use appliances or services|Fairness,Sustainability,Cost', 'Pet|No pet,Foster first,Adopt|Time to care,Cost,Family consent']],
+    ['Relationships', ['Keep distance|As now,Meet less,Talk honestly,Take a break|Peace of mind,Value of the bond,Risk of regret', 'Share hurt|Say it,Write it,Wait,Let it go|Repair,My feelings,Conflict risk', 'Say no|Accept,Help partly,Suggest another way,Decline|My capacity,Relationship,Risk of regret', 'Reconcile|Reach out,Apologize in person,Give it time,Wait|Value of the bond,Peace of mind,Sincerity']],
+    ['Family', ['Who works|Both work,One works,Part-time|Budget,Childcare,Satisfaction', 'Holidays|Visit both,Alternate,Short visit,Rest at home|Family feelings,Travel,Our satisfaction', 'Parent care|Live together,Live nearby,Home care,Care facility|Parents’ wishes,Feasibility,Cost', 'Tutoring|Enroll,One subject,Study at home,Take a break|Child’s wish,Effect,Cost']],
+    ['Me', ['Start learning|Academy,Online course,Books,Later|Consistency,Cost,Usefulness', 'Exercise|Walk or run,Gym,Team sport,Home workout|Fun,Consistency,Cost', 'Weekend|Rest,Family outing,Learn,Catch up|Recovery,Joy,Fulfilment', 'Keep going?|Continue,Change how,Pause,Quit|Meaning,Burden,Risk of regret']]] }
+};
+const decBook = () => DEC_BOOK[t('dec.lang')] || DEC_BOOK.en;
+const decPick = (f, line, cat) => {
+  const p = line.split('|');
+  f.title = p[0]; f.options = p[1].split(','); f.risks = [];
+  f.factors = p[2].split(',').map(n => ({ name: n, weight: 6, scores: f.options.map(() => 6) }));
+  f.warn = cat === 3 || cat === 4;   // 관계·가족은 안전 안내 표시
+  f.step = 1; decKeep(); window.scrollTo(0, 0);
+};
+const decChips = (names, used, add) => h('div', { class: 'dec-chips' },
+  names.filter(n => used.indexOf(n) < 0).map(n => button('+ ' + n, () => { add(n); decKeep(); }, { class: 'ghost' })));
+
 const decForm = () => {
   const f = s.dec.form;
   f.risks = f.risks || [];
@@ -963,25 +992,39 @@ const decForm = () => {
   const head = (q, help) => [h('h2', q), h('p', { class: 'dec-hint' }, help)];
   let body;
   if (f.step === 0) {
-    body = [...head(t('dec.q1'), t('dec.help1')), decInput('input', f.title, v => { f.title = v; }, { maxlength: 200, placeholder: t('dec.q1hint') }),
-      h('div', { class: 'dec-row' }, Object.keys(DEC_TEMPLATES).map(k => button(t('dec.tpl.' + k), () => {
-        f.title = f.title || t('dec.tpl.' + k);
-        f.factors = DEC_TEMPLATES[k].map(x => ({ name: t('dec.f.' + x), weight: 6, scores: f.options.map(() => 6) })); decKeep();
-      })))];
+    const book = decBook();
+    body = [...head(t('dec.q1'), t('dec.help1')),
+      f.id ? null : h('div', { class: 'dec-chips' }, book.cats.map((c, i) => button(c[0], () => { f.cat = i; },
+        { class: f.cat === i ? 'primary' : 'ghost', 'aria-pressed': String(f.cat === i) }))),
+      !f.id && book.cats[f.cat] ? h('div', { class: 'dec-chips' }, book.cats[f.cat][1].map(line => button(line.split('|')[0], () => decPick(f, line, f.cat)))) : null,
+      h('p', { class: 'dec-hint' }, t('dec.own')),
+      decInput('input', f.title, v => { f.title = v; }, { maxlength: 200, placeholder: t('dec.q1hint') })];
   } else if (f.step === 1) {
-    body = [...head(t('dec.q2'), t('dec.help2')), ...f.options.map((o, i) => h('div', { class: 'dec-line' }, [
-      decInput('input', o, v => { f.options[i] = v; }, { maxlength: 50, placeholder: t('dec.option') + ' ' + (i + 1) }),
-      f.options.length > 2 ? remove(() => { f.options.splice(i, 1); f.risks.splice(i, 1); f.factors.forEach(x => x.scores.splice(i, 1)); }) : null])),
+    const addOption = n => {
+      const i = f.options.findIndex(o => !o.trim());
+      if (i >= 0) f.options[i] = n;
+      else if (f.options.length < 5) { f.options.push(n); f.factors.forEach(x => x.scores.push(6)); }
+    };
+    body = [...head(t('dec.q2'), t('dec.help2')), f.warn ? h('p', { class: 'dec-card dec-warn' }, t('dec.safety')) : null,
+      ...f.options.map((o, i) => h('div', { class: 'dec-line' }, [
+        decInput('input', o, v => { f.options[i] = v; }, { maxlength: 50, placeholder: t('dec.option') + ' ' + (i + 1) }),
+        f.options.length > 2 ? remove(() => { f.options.splice(i, 1); f.risks.splice(i, 1); f.factors.forEach(x => x.scores.splice(i, 1)); }) : null])),
+      f.options.length < 5 || f.options.some(o => !o.trim()) ? decChips(decBook().opts, f.options, addOption) : null,
       f.options.length < 5 ? button('+ ' + t('dec.option'), () => { f.options.push(''); f.factors.forEach(x => x.scores.push(6)); decKeep(); }) : null];
   } else if (f.step === 2) {
     body = [...head(t('dec.q3'), t('dec.help3')), ...f.factors.map((x, i) => h('div', { class: 'dec-card' }, [
       h('div', { class: 'dec-line' }, [decInput('input', x.name, v => { x.name = v; }, { maxlength: 50, placeholder: t('dec.factor') + ' ' + (i + 1) }),
         f.factors.length > 3 ? remove(() => { f.factors.splice(i, 1); }) : null]),
       decNumbers(x.weight, n => { x.weight = n; }, t('dec.weight'), 'w')])),
+      f.factors.length < 10 || f.factors.some(x => !x.name.trim()) ? decChips(decBook().facs, f.factors.map(x => x.name), n => {
+        const empty = f.factors.find(x => !x.name.trim());
+        if (empty) empty.name = n; else if (f.factors.length < 10) f.factors.push({ name: n, weight: 6, scores: f.options.map(() => 6) });
+      }) : null,
       f.factors.length < 10 ? button('+ ' + t('dec.factor'), () => { f.factors.push({ name: '', weight: 6, scores: f.options.map(() => 6) }); decKeep(); }) : null];
   } else if (f.step === 3) {
     const x = f.factors[f.current];
     body = [...head(t('dec.q4', x.name), t('dec.help4')), h('p', { class: 'dec-hint' }, (f.current + 1) + ' / ' + f.factors.length),
+      f.current ? null : h('p', { class: 'dec-card' }, t('dec.friend')),
       ...f.options.map((o, i) => h('div', { class: 'dec-card' }, [h('strong', o), decNumbers(x.scores[i], n => { x.scores[i] = n; }, o, 's')]))];
   } else {
     const top = decSafe(f)[0];
@@ -1007,6 +1050,13 @@ const decForm = () => {
 };
 const decNext = () => {
   const f = s.dec.form, blank = v => !String(v).trim();
+  if (f.step === 1 && f.options.filter(o => !blank(o)).length >= 2) {
+    const keep = f.options.map((o, i) => i).filter(i => !blank(f.options[i]));
+    f.risks = keep.map(i => (f.risks || [])[i] || '');
+    f.factors.forEach(x => { x.scores = keep.map(i => x.scores[i]); });
+    f.options = keep.map(i => f.options[i]);
+  }
+  if (f.step === 2 && f.factors.filter(x => !blank(x.name)).length >= 3) f.factors = f.factors.filter(x => !blank(x.name));
   const bad = (f.step === 0 && blank(f.title)) || (f.step === 1 && f.options.some(blank)) || (f.step === 2 && f.factors.some(x => blank(x.name)));
   s.error = bad ? t('dec.fill') : '';
   if (bad) return;
