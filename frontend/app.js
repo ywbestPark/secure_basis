@@ -1011,15 +1011,16 @@ const decView = () => {
   return [h('h2', d.title),
     h('div', { class: first ? 'dec-card dec-first' : 'dec-card dec-warn' }, first ? [h('h2', t('dec.pick', first.name)),
       h('p', t(risks[first.i] === 'ok' ? 'dec.risk.ok' : 'dec.unchecked'))] : [h('p', t('dec.none'))]),
-    second && first.total - second.total < 5 ? h('p', { class: 'dec-card dec-warn' }, t('dec.close')) : null,
+    first ? decSay(second && first.total - second.total < 5 ? t('dec.close') + ' ' + decEasy().ten : t('dec.tip')) : null,
     ...rank.map(r => h('div', { class: 'dec-card' }, [
       h('div', { class: 'dec-between' }, [h('strong', r.name + (risks[r.i] === 'no' ? ' · ' + t('dec.out') : '')), h('strong', String(r.total))]),
       h('progress', { max: 100, value: r.total, 'aria-label': r.name })])),
-    first ? h('div', { class: 'dec-card' }, [strong && gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null, h('p', t('dec.weak', weak.name))]) : null,
+    h('details', { class: 'dec-card' }, [h('summary', decEasy().why),
+    first ? h('div', [strong && gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null, h('p', t('dec.weak', weak.name))]) : null,
     d.memo ? h('div', { class: 'dec-card' }, [h('strong', t('dec.worst')), h('p', { class: 'dec-memo' }, d.memo)]) : null,
-    decPlanView(d),
+    decPlanView(d)]),
     !s.dec.shared && s.dec.mine ? decReview() : null,
-    first ? h('p', { class: 'dec-card' }, t('dec.tip')) : null];
+    null];
 };
 
 // 말로 고르는 5단계. 저장값은 2,4,6,8,10 (기존 1~10 범위 그대로)
@@ -1054,8 +1055,11 @@ const decPick = (f, line, cat) => {
   f.warn = cat === 3 || cat === 4;   // 관계·가족은 안전 안내 표시
   f.step = 1; decKeep(); window.scrollTo(0, 0);
 };
-const decChips = (names, used, add) => h('div', { class: 'dec-chips' },
-  names.filter(n => used.indexOf(n) < 0).map(n => button('+ ' + n, () => { add(n); decKeep(); }, { class: 'ghost' })));
+const decChips = (names, used, add) => {
+  const all = names.filter(n => used.indexOf(n) < 0).map(n => button('+ ' + n, () => { add(n); decKeep(); }, { class: 'ghost' }));
+  return h('div', [h('div', { class: 'dec-chips' }, all.slice(0, 4)),
+    all.length > 4 ? h('details', [h('summary', decEasy().sugg), h('div', { class: 'dec-chips' }, all.slice(4))]) : null]);
+};
 
 // 상황별 추가 '선택지|따져 볼 것' (상황 이름으로 찾음)
 const DEC_MORE = {
@@ -1103,11 +1107,47 @@ const decPlanView = d => { const w = decWords();
     d.review && d.review <= today ? h('p', w.due) : null,
     ...[['action', d.action], ['fail', d.fail], ['review', d.review]].filter(x => x[1]).map(x => h('p', { class: 'dec-memo' }, [h('strong', w[x[0]]), '\n' + x[1]]))]) : null; };
 
+// ---- 사용법과 맞춤 조언 ----
+const DEC_EASY = {
+  ko: { show: '📖 사용법 보기', hide: '📖 사용법 접기', sugg: '추천 더 보기', more: '더 꼼꼼히 (선택): 최악의 경우·실행 계획', why: '자세히 보기: 이유와 계획',
+    help: [['분야를 누른 뒤 상황을 고르세요.', '없으면 아래 칸에 한 줄로 적고 ‘다음’을 누르세요.'],
+      ['고를 수 있는 길을 2~5개 남기세요.', '‘+’ 버튼으로 더하고 ✕로 뺍니다.'],
+      ['고를 때 따지는 것을 3개 이상 남기세요.', '각각 나에게 얼마나 중요한지 누릅니다.'],
+      ['화면마다 한 가지만 봅니다.', '선택지별로 마음에 드는 정도를 누르세요. 비용은 적을수록 ‘아주 좋음’입니다.'],
+      ['1위의 최악을 감당할 수 있는지 누르세요.', '나머지는 비워도 저장됩니다.']],
+    two: '둘 중 하나만 고르고 있지 않나요? ‘살짝 해 보기’ 같은 다른 길을 하나 더해 보세요.', flat: '전부 똑같이 중요하면 차이가 안 보여요. 가장 중요한 하나를 정해 보세요.',
+    friend: '친한 친구가 같은 고민을 한다면 뭐라고 할까요?', sure: '한쪽이 전부 ‘아주 좋음’이에요. 마음을 이미 정했다면, 반대 이유를 하나만 찾아보세요.',
+    ten: '10분 뒤, 10개월 뒤, 10년 뒤에는 어떻게 느낄까요?' },
+  en: { show: '📖 How to use', hide: '📖 Hide guide', sugg: 'More suggestions', more: 'Go deeper (optional): worst case and plan', why: 'Details: reasons and plan',
+    help: [['Tap an area, then a situation.', 'Or type one line below and tap Next.'], ['Keep 2 to 5 options.', 'Add with “+”, remove with ✕.'],
+      ['Keep 3 or more factors.', 'Tap how much each matters to you.'], ['One factor per screen.', 'Rate each option. Lower cost means “Great”.'], ['Say whether you can cope with the worst case.', 'Everything else is optional.']],
+    two: 'Only two choices? Add another path, such as “Try a little”.', flat: 'If everything matters equally, nothing stands out. Pick the most important one.',
+    friend: 'What would you tell a close friend?', sure: 'One option is “Great” on everything. Find one reason against it.',
+    ten: 'How will you feel in 10 minutes, 10 months, 10 years?' }
+};
+const decEasy = () => DEC_EASY[t('dec.lang')] || DEC_EASY.en;
+const decSay = text => h('p', { class: 'dec-say', role: 'note' }, '💬 ' + text);
+// 처음에는 펼쳐 보여 주고, 접으면 그 단계는 다음에도 접힌 상태
+const decHelp = step => {
+  const w = decEasy(), key = 'dec:help:' + step, open = (s.dec.shown === undefined || s.dec.at !== step) ? !store.get(key) : s.dec.shown;
+  return h('div', [button(open ? w.hide : w.show, () => { if (open) store.set(key, '1'); else store.del(key); s.dec.at = step; s.dec.shown = !open; }, { class: 'ghost', 'aria-expanded': String(open) }),
+    open ? h('ol', { class: 'dec-card dec-steps' }, w.help[step].map(x => h('li', x))) : null]);
+};
+// 입력 내용을 보고 지금 필요한 조언 하나만
+const decAdvice = f => {
+  const w = decEasy();
+  if (f.step === 1 && f.options.filter(o => o.trim()).length === 2) return decSay(w.two);
+  if (f.step === 2 && f.factors.every(x => x.weight >= 8)) return decSay(w.flat);
+  if (f.step === 3) return decSay(f.options.some((o, i) => f.factors.every(x => x.scores[i] === 10)) ? w.sure : w.friend);
+  if (f.step === 4) return decSay(w.ten);
+  return null;
+};
+
 const decForm = () => {
   const f = s.dec.form;
   f.risks = f.risks || [];
   const remove = fn => button('✕', () => { fn(); decKeep(); }, { class: 'ghost', 'aria-label': t('btn.delete') });
-  const head = (q, help) => [h('h2', q), h('p', { class: 'dec-hint' }, help)];
+  const head = q => [h('h2', q)];   // 설명은 사용법 상자로 모음
   let body;
   if (f.step === 0) {
     const book = decBook();
@@ -1142,7 +1182,7 @@ const decForm = () => {
   } else if (f.step === 3) {
     const x = f.factors[f.current];
     body = [...head(t('dec.q4', x.name), t('dec.help4')), h('p', { class: 'dec-hint' }, (f.current + 1) + ' / ' + f.factors.length),
-      f.current ? null : h('p', { class: 'dec-card' }, t('dec.friend')),
+      
       ...f.options.map((o, i) => h('div', { class: 'dec-card' }, [h('strong', o), decNumbers(x.scores[i], n => { x.scores[i] = n; }, o, 's')]))];
   } else {
     const top = decSafe(f)[0];
@@ -1153,8 +1193,8 @@ const decForm = () => {
       top ? h('div', { class: 'dec-card dec-first' }, [h('p', t('dec.ask', top.name)), h('div', { class: 'dec-row' }, ['ok', 'no'].map(v =>
         button(t('dec.risk.' + v), () => answer(top.i, v), { class: f.risks[top.i] === v ? 'primary' : 'ghost', 'aria-pressed': String(f.risks[top.i] === v) })))])
         : h('p', { class: 'dec-card dec-warn' }, t('dec.none')),
-      decInput('textarea', f.memo, v => { f.memo = v; }, { maxlength: 1000, rows: 3, placeholder: t('dec.memohint') }),
-      decPlan(f),
+      h('details', { class: 'dec-card' }, [h('summary', decEasy().more),
+        decInput('textarea', f.memo, v => { f.memo = v; }, { maxlength: 1000, rows: 3, placeholder: t('dec.memohint') }), decPlan(f)]),
       h('div', { class: 'dec-row' }, [false, true].map(v => button(t(v ? 'dec.open' : 'dec.closed'), () => { f.open = v; decKeep(); },
         { class: f.open === v ? 'primary' : 'ghost', 'aria-pressed': String(f.open === v) })))];
   }
@@ -1162,7 +1202,7 @@ const decForm = () => {
   return [s.dec.draft ? h('div', { class: 'dec-card' }, [h('p', t('dec.draft')), h('div', { class: 'dec-row' }, [
       button(t('dec.resume'), () => { s.dec.form = s.dec.draft; s.dec.draft = null; }, { class: 'primary' }),
       button(t('btn.delete'), () => { decDrop(f.id); s.dec.draft = null; })])]) : null,
-    h('progress', { max: 5, value: f.step + 1, 'aria-label': (f.step + 1) + ' / 5' }), ...body, decGuide(f.step),
+    h('progress', { max: 5, value: f.step + 1, 'aria-label': (f.step + 1) + ' / 5' }), decHelp(f.step), decAdvice(f), ...body,
     h('div', { class: 'dec-row dec-nav' }, [
       f.step ? button(t('dec.prev'), () => { s.error = ''; if (f.step === 3 && f.current) f.current -= 1; else { f.step -= 1; if (f.step === 3) f.current = f.factors.length - 1; } }) : null,
       button(t(end ? (s.saving ? 'i18n.saving' : 'btn.save') : 'dec.next'), end ? decSave : decNext, { class: 'primary', disabled: !!s.saving })])];
