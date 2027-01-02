@@ -884,7 +884,7 @@ const i18nView = () => {
 const DEC_NUMS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];   // 중요도·점수 범위 (서버 검증과 동일)
 const DEC_TEMPLATES = { job: ['pay', 'grow', 'life'], buy: ['price', 'use', 'last'], move: ['price', 'commute', 'around'] };
 const decBlank = () => ({ id: null, step: 0, title: '', open: false, memo: '', at: 0, current: 0, options: ['', ''],
-  risks: [], factors: [0, 1, 2].map(() => ({ name: '', weight: 6, scores: [6, 6] })) });   // 가운데 값 5에서 시작
+  risks: [], fail: '', action: '', review: '', factors: [0, 1, 2].map(() => ({ name: '', weight: 6, scores: [6, 6] })) });   // 가운데 값 5에서 시작
 // 'draft:' 로 시작해야 기존의 로그아웃·24시간 삭제가 함께 적용됨
 const decKey = id => (store.get('uid') ? 'draft:' + store.get('uid') + ':dec:' + (id || 'new') : null);
 const decKeep = () => { const f = s.dec.form, k = decKey(f.id); f.at = Date.now(); if (k) store.set(k, JSON.stringify(f)); };
@@ -905,7 +905,7 @@ const decRoute = async (name, id) => {
     let form = decBlank();
     if (name === 'decedit') {
       const d = decParse(await api('GET', '/api/decisions/' + Number(id)));
-      Object.assign(form, { id: d.decisionId, title: d.title, open: d.publicYn === 'Y', memo: d.memo || '', risks: d.risks || [], options: d.options, factors: d.factors });
+      Object.assign(form, { id: d.decisionId, title: d.title, open: d.publicYn === 'Y', memo: d.memo || '', risks: d.risks || [], fail: d.fail || '', action: d.action || '', review: d.review || '', options: d.options, factors: d.factors });
     }
     s.dec = { form: form, draft: decDraft(form.id) }; s.view = 'decform';
   }
@@ -947,6 +947,7 @@ const decView = () => {
       h('progress', { max: 100, value: r.total, 'aria-label': r.name })])),
     first ? h('div', { class: 'dec-card' }, [strong && gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null, h('p', t('dec.weak', weak.name))]) : null,
     d.memo ? h('div', { class: 'dec-card' }, [h('strong', t('dec.worst')), h('p', { class: 'dec-memo' }, d.memo)]) : null,
+    decPlanView(d),
     first ? h('p', { class: 'dec-card' }, t('dec.tip')) : null];
 };
 
@@ -977,13 +978,59 @@ const DEC_BOOK = {
 const decBook = () => DEC_BOOK[t('dec.lang')] || DEC_BOOK.en;
 const decPick = (f, line, cat) => {
   const p = line.split('|');
-  f.title = p[0]; f.options = p[1].split(','); f.risks = [];
+  f.title = p[0]; f.pick = p[0]; f.options = p[1].split(','); f.risks = [];
   f.factors = p[2].split(',').map(n => ({ name: n, weight: 6, scores: f.options.map(() => 6) }));
   f.warn = cat === 3 || cat === 4;   // 관계·가족은 안전 안내 표시
   f.step = 1; decKeep(); window.scrollTo(0, 0);
 };
 const decChips = (names, used, add) => h('div', { class: 'dec-chips' },
   names.filter(n => used.indexOf(n) < 0).map(n => button('+ ' + n, () => { add(n); decKeep(); }, { class: 'ghost' })));
+
+// 상황별 추가 '선택지|따져 볼 것' (상황 이름으로 찾음)
+const DEC_MORE = {
+  ko: {
+    '이직': '사내에서 역할 바꾸기,조건 다시 협상하기,부업으로 먼저 경험,다른 곳 면접만 보기|상사와 동료,고용 안정,통근', '퇴사': '업무 조정 요청,부서 이동,단축 근무,날짜 정해 준비|재취업 가능성,가족의 안정,배움', '부서 이동': '한 달만 지원 근무,현재 업무 바꾸기,다음 공모 기다리기|상사,평가 영향,워라밸', '부업·창업': '고객에게 먼저 물어보기,동업 해 보기,기술부터 배우기|초기 비용,본업 영향,수익 가능성',
+    '큰 구매': '수리해서 쓰기,한 달 기다리기,더 싼 모델,체험해 보기|유지비,되팔기,대신 포기할 것', '차 바꾸기': '수리해서 타기,장기 렌트,카셰어링,1년 뒤 다시|유지비,연비,가족 편의', '구독 정리': '가족 요금제,연간 결제,무료로 대체,필요할 때만 결제|겹치는 서비스,해지 편의,만족', '여윳돈 쓰기': '목표 저축,배움에 쓰기,나눠서 쓰기,석 달 보류|1년 뒤 만족,급할 때 꺼내기,가족 동의',
+    '이사': '임시로 살아 보기,동네 안에서 옮기기,방 구조 바꾸기,1년 뒤 다시|학교,직장 거리,공간', '집 고치기': '직접 고치기,여러 곳 견적 받기,가구 배치 바꾸기,내년에|내구성,살 기간,생활 불편', '집안일 나누기': '기준 낮추기,일주일 시험,주말에 몰아 하기,대화 날 정하기|각자 잘하는 것,체력,갈등', '반려동물': '이웃 동물 돌봐 주기,작은 동물부터,1년 뒤 다시|15년 책임,알레르기 여부,여행 제약',
+    '거리 두기': '연락 빈도 줄이기,여럿이서만 만나기,선 긋기,관계 정리|존중받는 느낌,반복 여부,주변 영향', '서운함 말하기': '질문부터 하기,제삼자에게 조언 구하기,내 기대 돌아보기|말할 시점,상대의 상황,쌓일 위험', '부탁 거절': '시간 두고 답하기,조건 정해 돕기,이번만 돕기|반복될 가능성,내 건강,공정함', '먼저 화해': '편지 쓰기,작은 호의 건네기,중재 부탁,거리 인정하기|내 책임,상대 준비,놓칠 시간',
+    '맞벌이·외벌이': '육아휴직,재택·유연근무,1년만 시험,가족 도움 받기|경력,체력,부부 합의', '명절 일정': '명절 전 방문,모시고 여행,영상 통화,해마다 새로 정하기|아이 컨디션,비용,공평함', '부모님 모시기': '주야간 돌봄,형제자매 분담,자주 방문,한 달 시험|부모님 건강,내 생활,형제 합의', '자녀 학원': '인터넷 강의,과외,친구와 스터디,한 달 체험|아이 체력,스스로 하는 힘,가족 시간',
+    '공부 시작': '스터디 모임,하루 10분,자격증 준비,무료 강의 맛보기|흥미,시간,써먹을 곳', '운동 고르기': '수영,자전거,요가·필라테스,2주씩 체험|몸의 무리,가까운 곳,함께할 사람', '주말 보내기': '친구 만나기,운동,혼자 시간,반씩 나누기|다음 주 컨디션,비용,가족', '계속할까': '목표 낮추기,도움 받기,기한 정해 계속,다른 것으로 바꾸기|처음 목적,잃는 것,대신 얻는 것'},
+  en: {
+    'Change jobs': 'New role inside,Renegotiate,Side project first,Interview only|Manager and team,Job security,Commute', 'Quit': 'Adjust duties,Transfer,Reduced hours,Set a date and prepare|Rehire chance,Family stability,Learning', 'Team move': 'One month support,Reshape current role,Wait for next opening|Manager,Review impact,Balance', 'Side business': 'Ask customers first,Partner up,Learn skills first|Start cost,Day job impact,Earning chance',
+    'Big purchase': 'Repair,Wait a month,Cheaper model,Try first|Upkeep,Resale,What I give up', 'Change car': 'Repair,Long-term lease,Car sharing,Revisit in a year|Upkeep,Fuel,Family use', 'Subscriptions': 'Family plan,Pay yearly,Free option,Pay when needed|Overlap,Easy to cancel,Satisfaction', 'Spare money': 'Savings goal,Learning,Split it,Wait 3 months|Joy in a year,Easy access,Family consent',
+    'Move': 'Trial stay,Move nearby,Rearrange rooms,Revisit in a year|Schools,Work distance,Space', 'Repairs': 'Do it myself,Get quotes,Rearrange furniture,Next year|Durability,Years staying,Disruption', 'Chores': 'Lower the bar,One week trial,Weekend batch,Set a talk day|Strengths,Energy,Conflict', 'Pet': 'Pet sit first,Start small,Revisit in a year|15-year duty,Allergy,Travel limits',
+    'Keep distance': 'Contact less,Meet in groups,Set limits,End it|Respect,Repetition,Effect on others', 'Share hurt': 'Ask first,Seek advice,Check my expectations|Timing,Their situation,Build-up risk', 'Say no': 'Answer later,Help with limits,Just this once|Will it repeat,My health,Fairness', 'Reconcile': 'Write a letter,Small kindness,Ask a mediator,Accept distance|My part,Their readiness,Time lost',
+    'Who works': 'Parental leave,Flexible work,Try one year,Family help|Career,Energy,Agreement', 'Holidays': 'Visit earlier,Trip together,Video call,Decide yearly|Child condition,Cost,Fairness', 'Parent care': 'Day care,Share with siblings,Visit often,One month trial|Parent health,My life,Sibling agreement', 'Tutoring': 'Online lessons,Private tutor,Study group,One month trial|Child energy,Self-study,Family time',
+    'Start learning': 'Study group,10 minutes a day,Certificate,Free sample class|Interest,Time,Where to use it', 'Exercise': 'Swim,Cycle,Yoga,Try each 2 weeks|Strain,Nearby,Company', 'Weekend': 'See friends,Exercise,Time alone,Split the day|Next week energy,Cost,Family', 'Keep going?': 'Lower the goal,Get help,Continue with a deadline,Switch|Original purpose,What I lose,What I gain'}
+};
+const decExtra = (f, k) => { const v = (DEC_MORE[t('dec.lang')] || DEC_MORE.en)[f.pick]; return v ? v.split('|')[k].split(',') : []; };
+
+// 《후회 없음》의 네 단계(선택지 넓히기·검증·거리 두기·실패 대비)를 우리 말로 풀어 단계마다 배치
+const DEC_GUIDE = {
+  ko: { head: '💡 잘 고르는 질문', plan: '실행 계획 (선택)', fail: '1년 뒤 실패했다면 이유가 무엇일까요?', action: '이번 주에 해 볼 작은 행동', review: '다시 생각해 볼 날짜', due: '다시 볼 때가 됐어요. 그때 예상과 지금이 같은지 확인해 보세요.', q: [
+    ['‘할까 말까’로만 묻고 있지 않나요? 진짜 원하는 것을 적어 보세요.', '지금 결정하지 않으면 무슨 일이 생기나요?'],
+    ['지금 선택지가 모두 사라진다면 무엇을 하겠어요?', '이 돈과 시간으로 할 수 있는 다른 일은?', '둘 다 할 방법은 없나요? (최대 5개, 빼고 넣을 수 있어요)'],
+    ['5년 뒤에도 중요한 것은 무엇인가요?', '남의 눈 때문에 넣은 기준은 없나요?'],
+    ['마음에 둔 쪽의 반대 증거를 찾아봤나요?', '먼저 겪은 사람에게 물어봤나요?', '짐작인 점수는 작게 시험해 확인하세요.'],
+    ['이 선택을 10분 뒤, 10개월 뒤, 10년 뒤 어떻게 느낄까요?', '친한 친구라면 뭐라고 권하겠어요?']] },
+  en: { head: '💡 Questions to choose well', plan: 'Action plan (optional)', fail: 'If it failed a year from now, why?', action: 'One small step this week', review: 'Date to reconsider', due: 'Time to review. Did things go as you expected?', q: [
+    ['Are you only asking “yes or no”? Write what you really want.', 'What happens if you do not decide now?'],
+    ['If all these options vanished, what would you do?', 'What else could this money and time do?', 'Can you do both? (Up to 5, swap as you like)'],
+    ['What will still matter in 5 years?', 'Is any factor there only to please others?'],
+    ['Have you looked for evidence against your favorite?', 'Have you asked someone who did it?', 'Test guesses with a small trial.'],
+    ['How will you feel in 10 minutes, 10 months, 10 years?', 'What would you advise a close friend?']] }
+};
+const decWords = () => DEC_GUIDE[t('dec.lang')] || DEC_GUIDE.en;
+const decGuide = step => h('details', { class: 'dec-card', key: 'guide' + step }, [h('summary', decWords().head), ...decWords().q[step].map(q => h('p', q))]);
+const decPlan = f => { const w = decWords(); return h('div', { class: 'dec-card' }, [h('strong', w.plan),
+  h('p', w.fail), decInput('textarea', f.fail || '', v => { f.fail = v; }, { maxlength: 500, rows: 2 }),
+  h('p', w.action), decInput('input', f.action || '', v => { f.action = v; }, { maxlength: 500 }),
+  h('p', w.review), decInput('input', f.review || '', v => { f.review = v; }, { type: 'date' })]); };
+const decPlanView = d => { const w = decWords();
+  const today = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10);   // 휴대폰 현지 날짜
+  return d.fail || d.action || d.review ? h('div', { class: d.review && d.review <= today ? 'dec-card dec-warn' : 'dec-card' }, [
+    d.review && d.review <= today ? h('p', w.due) : null,
+    ...[['action', d.action], ['fail', d.fail], ['review', d.review]].filter(x => x[1]).map(x => h('p', { class: 'dec-memo' }, [h('strong', w[x[0]]), '\n' + x[1]]))]) : null; };
 
 const decForm = () => {
   const f = s.dec.form;
@@ -1009,14 +1056,14 @@ const decForm = () => {
       ...f.options.map((o, i) => h('div', { class: 'dec-line' }, [
         decInput('input', o, v => { f.options[i] = v; }, { maxlength: 50, placeholder: t('dec.option') + ' ' + (i + 1) }),
         f.options.length > 2 ? remove(() => { f.options.splice(i, 1); f.risks.splice(i, 1); f.factors.forEach(x => x.scores.splice(i, 1)); }) : null])),
-      f.options.length < 5 || f.options.some(o => !o.trim()) ? decChips(decBook().opts, f.options, addOption) : null,
+      f.options.length < 5 || f.options.some(o => !o.trim()) ? decChips(decExtra(f, 0).concat(decBook().opts), f.options, addOption) : null,
       f.options.length < 5 ? button('+ ' + t('dec.option'), () => { f.options.push(''); f.factors.forEach(x => x.scores.push(6)); decKeep(); }) : null];
   } else if (f.step === 2) {
     body = [...head(t('dec.q3'), t('dec.help3')), ...f.factors.map((x, i) => h('div', { class: 'dec-card' }, [
       h('div', { class: 'dec-line' }, [decInput('input', x.name, v => { x.name = v; }, { maxlength: 50, placeholder: t('dec.factor') + ' ' + (i + 1) }),
         f.factors.length > 3 ? remove(() => { f.factors.splice(i, 1); }) : null]),
       decNumbers(x.weight, n => { x.weight = n; }, t('dec.weight'), 'w')])),
-      f.factors.length < 10 || f.factors.some(x => !x.name.trim()) ? decChips(decBook().facs, f.factors.map(x => x.name), n => {
+      f.factors.length < 10 || f.factors.some(x => !x.name.trim()) ? decChips(decExtra(f, 1).concat(decBook().facs), f.factors.map(x => x.name), n => {
         const empty = f.factors.find(x => !x.name.trim());
         if (empty) empty.name = n; else if (f.factors.length < 10) f.factors.push({ name: n, weight: 6, scores: f.options.map(() => 6) });
       }) : null,
@@ -1036,6 +1083,7 @@ const decForm = () => {
         button(t('dec.risk.' + v), () => answer(top.i, v), { class: f.risks[top.i] === v ? 'primary' : 'ghost', 'aria-pressed': String(f.risks[top.i] === v) })))])
         : h('p', { class: 'dec-card dec-warn' }, t('dec.none')),
       decInput('textarea', f.memo, v => { f.memo = v; }, { maxlength: 1000, rows: 3, placeholder: t('dec.memohint') }),
+      decPlan(f),
       h('div', { class: 'dec-row' }, [false, true].map(v => button(t(v ? 'dec.open' : 'dec.closed'), () => { f.open = v; decKeep(); },
         { class: f.open === v ? 'primary' : 'ghost', 'aria-pressed': String(f.open === v) })))];
   }
@@ -1043,7 +1091,7 @@ const decForm = () => {
   return [s.dec.draft ? h('div', { class: 'dec-card' }, [h('p', t('dec.draft')), h('div', { class: 'dec-row' }, [
       button(t('dec.resume'), () => { s.dec.form = s.dec.draft; s.dec.draft = null; }, { class: 'primary' }),
       button(t('btn.delete'), () => { decDrop(f.id); s.dec.draft = null; })])]) : null,
-    h('progress', { max: 5, value: f.step + 1, 'aria-label': (f.step + 1) + ' / 5' }), ...body,
+    h('progress', { max: 5, value: f.step + 1, 'aria-label': (f.step + 1) + ' / 5' }), ...body, decGuide(f.step),
     h('div', { class: 'dec-row dec-nav' }, [
       f.step ? button(t('dec.prev'), () => { s.error = ''; if (f.step === 3 && f.current) f.current -= 1; else { f.step -= 1; if (f.step === 3) f.current = f.factors.length - 1; } }) : null,
       button(t(end ? (s.saving ? 'i18n.saving' : 'btn.save') : 'dec.next'), end ? decSave : decNext, { class: 'primary', disabled: !!s.saving })])];
@@ -1066,7 +1114,7 @@ const decNext = () => {
 const decSave = run(async () => {
   if (s.saving) return;   // 두 번 눌러 중복 저장되는 것 방지
   const f = s.dec.form;
-  const body = { title: f.title, open: f.open, data: { options: f.options, factors: f.factors, memo: f.memo, risks: f.options.map((o, i) => (f.risks || [])[i] || '') } };
+  const body = { title: f.title, open: f.open, data: { options: f.options, factors: f.factors, memo: f.memo, risks: f.options.map((o, i) => (f.risks || [])[i] || ''), fail: f.fail || '', action: f.action || '', review: f.review || '' } };
   s.saving = true;
   try {
     const id = f.id ? (await api('PUT', '/api/decisions/' + f.id, body), f.id) : (await api('POST', '/api/decisions', body)).decisionId;

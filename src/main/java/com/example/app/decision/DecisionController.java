@@ -15,7 +15,9 @@ public class DecisionController {
     public record Data(@NotNull @Size(min = 2, max = 5) List<@NotBlank @Size(max = 50) String> options,
                        @NotNull @Size(min = 3, max = 10) List<@NotNull @Valid Factor> factors,   // 3개 미만은 비교 의미가 약함
                        @Size(max = 1000) String memo,
-                       @Size(max = 5) List<@Pattern(regexp = "ok|no|") String> risks) {}                                        // 최악의 경우 메모
+                       @Size(max = 5) List<@Pattern(regexp = "ok|no|") String> risks,
+                       @Size(max = 500) String fail, @Size(max = 500) String action,
+                       @Pattern(regexp = "([0-9]{4}-[0-9]{2}-[0-9]{2})?") String review) {}                                        // 최악의 경우 메모
     public record Write(@NotBlank @Size(max = 200) String title, boolean open, @NotNull @Valid Data data) {}
 
     private final DecisionService service;
