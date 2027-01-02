@@ -9,11 +9,12 @@
     </choose>
   </sql>
   <select id="list" resultType="com.example.app.decision.DecisionRow">
-    SELECT t.DECISION_ID AS "decisionId", t.TITLE AS "title", t.OWNER_ID AS "ownerId", t.PUBLIC_YN AS "publicYn",
+    SELECT t.DECISION_ID AS "decisionId", t.TITLE AS "title", t.OWNER_ID AS "ownerId", t.PUBLIC_YN AS "publicYn", JSON_VALUE(t.BODY, '$.review') AS "review",
            TO_CHAR(t.CREATED_AT, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS "createdAt"
       FROM DECISION_NOTE t WHERE t.DEL_YN = 'N'
       <include refid="readScope"/>
-     ORDER BY t.DECISION_ID DESC OFFSET #{offset} ROWS FETCH NEXT 20 ROWS ONLY
+     ORDER BY CASE WHEN JSON_VALUE(t.BODY, '$.review') &lt;= TO_CHAR(SYS_EXTRACT_UTC(SYSTIMESTAMP), 'YYYY-MM-DD') THEN 0 ELSE 1 END,
+              t.DECISION_ID DESC OFFSET #{offset} ROWS FETCH NEXT 20 ROWS ONLY
   </select>
   <select id="one" resultType="com.example.app.decision.DecisionRow">
     SELECT t.DECISION_ID AS "decisionId", t.TITLE AS "title", t.BODY AS "body", t.OWNER_ID AS "ownerId",

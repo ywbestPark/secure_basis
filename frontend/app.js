@@ -905,7 +905,7 @@ const decRoute = async (name, id) => {
     let form = decBlank();
     if (name === 'decedit') {
       const d = decParse(await api('GET', '/api/decisions/' + Number(id)));
-      Object.assign(form, { id: d.decisionId, title: d.title, open: d.publicYn === 'Y', memo: d.memo || '', risks: d.risks || [], fail: d.fail || '', action: d.action || '', review: d.review || '', options: d.options, factors: d.factors });
+      Object.assign(form, { id: d.decisionId, title: d.title, open: d.publicYn === 'Y', memo: d.memo || '', risks: d.risks || [], fail: d.fail || '', action: d.action || '', review: d.review || '', chosen: d.chosen || '', expect: d.expect || '', signal: d.signal || '', checks: d.checks || [], options: d.options, factors: d.factors });
     }
     s.dec = { form: form, draft: decDraft(form.id) }; s.view = 'decform';
   }
@@ -920,8 +920,10 @@ const decList = () => {
   return [h('p', { class: 'dec-card' }, t('dec.how')),
     h('div', { class: 'dec-row' }, [pick(!d.shared, 'dec.mine', '#dec'), pick(d.shared, 'dec.shared', '#decshared')]),
     d.rows.length ? null : h('p', { class: 'dec-hint' }, t('dec.empty')),
+    !d.shared && d.rows.some(r => decDue(r) && r.ownerId === store.get('uid'))
+      ? h('p', { class: 'dec-card dec-warn' }, decRv().count + ': ' + d.rows.filter(r => decDue(r) && r.ownerId === store.get('uid')).length) : null,
     ...d.rows.map(r => button([h('strong', r.title), h('span', { class: 'dec-hint' },
-      r.createdAt.slice(0, 10) + (d.shared ? '' : ' · ' + t(r.publicYn === 'Y' ? 'dec.open' : 'dec.closed')))],
+      (decDue(r) && r.ownerId === store.get('uid') ? '⏰ ' + decRv().due + ' · ' : '') + r.createdAt.slice(0, 10) + (d.shared ? '' : ' · ' + t(r.publicYn === 'Y' ? 'dec.open' : 'dec.closed')))],
       () => go((d.shared ? '#decsview-' : '#decview-') + r.decisionId), { class: 'dec-card dec-item' })),
     d.more ? button(t('dec.more'), decMore) : null,
     button(t('dec.new'), () => go('#decnew'), { class: 'primary dec-wide' })];
@@ -933,6 +935,74 @@ const decRank = d => {
   return d.options.map((name, i) => ({ name: name, i: i, total: Math.round(d.factors.reduce((a, f) => a + f.weight * f.scores[i], 0) / sum * 10) }))
     .sort((a, b) => b.total - a.total);
 };
+// ---- 결정 후 재점검 ----
+const DEC_RV = {
+  ko: { title: '결정 후 점검', chosen: '실제로 무엇을 골랐나요?', expect: '기대하는 모습 한 줄', signal: '다시 생각할 신호 (예: 야근이 주 3회 이상)', when: '언제 다시 볼까요?',
+    d7: '1주', d30: '1개월', d182: '6개월', d365: '1년', save: '저장', cal: '캘린더에 추가', now: '지금 점검하기', due: '점검할 때', count: '점검할 결정',
+    expected: '기대대로인가요?', changed: '상황이 바뀌었나요?', signaled: '신호가 나타났나요?', y: '예', n: '아니요', keep: '유지', adjust: '조금 바꾸기', redo: '다시 결정', note: '메모', history: '점검 기록', need: '빈 항목을 골라 주세요.' },
+  en: { title: 'Follow-up', chosen: 'What did you actually choose?', expect: 'What you expect, in one line', signal: 'Signal to rethink (e.g. overtime 3+ times a week)', when: 'When to check again?',
+    d7: '1 week', d30: '1 month', d182: '6 months', d365: '1 year', save: 'Save', cal: 'Add to calendar', now: 'Check now', due: 'Check due', count: 'Decisions to check',
+    expected: 'As expected?', changed: 'Has anything changed?', signaled: 'Did the signal appear?', y: 'Yes', n: 'No', keep: 'Keep', adjust: 'Adjust', redo: 'Decide again', note: 'Note', history: 'History', need: 'Please choose the missing items.' }
+};
+const decRv = () => DEC_RV[t('dec.lang')] || DEC_RV.en;
+const decDay = add => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60000 + (add || 0) * 86400000).toISOString().slice(0, 10); };
+const decDue = r => !!r.review && r.review <= decDay();
+const decPut = async (d, extra) => {
+  const keys = ['options', 'factors', 'memo', 'risks', 'fail', 'action', 'review', 'chosen', 'expect', 'signal', 'checks'];
+  const data = {}, next = Object.assign({}, d, extra);
+  keys.forEach(k => { data[k] = next[k] || (k === 'risks' || k === 'checks' ? [] : ''); });
+  await api('PUT', '/api/decisions/' + d.decisionId, { title: d.title, open: d.publicYn === 'Y', data: data });
+  s.dec.item = next; s.dec.rv = null;
+};
+// 캘린더 파일: 고민 제목은 넣지 않음 (공유 캘린더 노출 방지)
+const decCalendar = d => {
+  const day = d.review.replace(/-/g, '');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//decision//KO', 'BEGIN:VEVENT', 'UID:decision-' + d.decisionId + '-' + day + '@app',
+    'DTSTAMP:' + day + 'T000000Z', 'DTSTART;VALUE=DATE:' + day, 'SUMMARY:' + decRv().title, 'URL:' + location.origin + '/#decview-' + d.decisionId, 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([ics], { type: 'text/calendar' })); a.download = 'decision.ics'; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);   // 내려받기가 시작된 뒤 메모리 해제
+};
+const decReview = () => {
+  const d = s.dec.item, w = decRv(), first = !d.chosen, checking = !first && (decDue(d) || s.dec.checking);
+  const rv = s.dec.rv || (s.dec.rv = { chosen: '', expect: '', signal: '', days: 0, expected: '', changed: '', signaled: '', verdict: '', note: '' });
+  const pick = (key, values, label) => h('div', { class: 'dec-row' }, values.map(v => button(label(v), () => { rv[key] = v; },
+    { class: rv[key] === v ? 'primary' : 'ghost', 'aria-pressed': String(rv[key] === v) })));
+  const text = (key, hint) => h('input', { class: 'dec-input', value: rv[key], maxlength: 500, placeholder: hint, onInput: e => { rv[key] = e.target.value; } });
+  const when = [h('p', w.when), pick('days', [7, 30, 182, 365], v => w['d' + v])];
+  const save = run(async () => {
+    const miss = first ? !rv.chosen || !rv.days : !rv.expected || !rv.changed || !rv.signaled || !rv.verdict || (rv.verdict !== 'redo' && !rv.days);
+    s.error = miss ? w.need : '';
+    if (miss || s.saving) return;
+    s.saving = true;
+    try {
+      const review = rv.days ? decDay(rv.days) : '';
+      if (first) { await decPut(d, { chosen: rv.chosen, expect: rv.expect, signal: rv.signal, review: review }); return; }
+      const top = decSafe(d)[0];
+      const check = { date: decDay(), expected: rv.expected, changed: rv.changed, signaled: rv.signaled, verdict: rv.verdict, note: rv.note, top: top ? top.name + ' ' + top.total : '' };
+      await decPut(d, { checks: (d.checks || []).concat([check]).slice(-50), review: review });
+      s.dec.checking = false;
+      if (check.verdict === 'redo') go('#decedit-' + d.decisionId);   // 점수를 고쳐 다시 비교
+    } finally { s.saving = false; }
+  });
+  const rows = [h('h2', w.title)];
+  if (first) {
+    rows.push(h('p', w.chosen), pick('chosen', d.options, v => v), text('expect', w.expect), text('signal', w.signal), ...when, button(w.save, save, { class: 'primary dec-wide' }));
+  } else {
+    rows.push(...[['chosen', d.chosen], ['expect', d.expect], ['signal', d.signal]].filter(x => x[1]).map(x => h('p', [h('strong', w[x[0]]), h('br'), x[1]])));
+    if (checking) {
+      rows.push(...['expected', 'changed', 'signaled'].map(k => h('div', [h('p', w[k]), pick(k, ['y', 'n'], v => w[v])])),
+        pick('verdict', ['keep', 'adjust', 'redo'], v => w[v]), text('note', w.note), ...when, button(w.save, save, { class: 'primary dec-wide' }));
+    } else {
+      rows.push(h('div', { class: 'dec-row' }, [button(w.now, () => { s.dec.checking = true; }),
+        d.review ? button(w.cal + ' (' + d.review + ')', () => decCalendar(d)) : null]));
+    }
+  }
+  const past = (d.checks || []).slice().reverse();
+  if (past.length) rows.push(h('h2', w.history), ...past.map(c => h('p', { class: 'dec-memo' },
+    c.date + ' · ' + w[c.verdict] + (c.top ? ' · ' + c.top : '') + (c.note ? '\n' + c.note : ''))));
+  return h('div', { class: checking && decDue(d) ? 'dec-card dec-warn' : 'dec-card' }, rows);
+};
+
 const decView = () => {
   const d = s.dec.item, rank = decRank(d), safe = decSafe(d), first = safe[0], second = safe[1], risks = d.risks || [];
   const gain = f => f.weight * (f.scores[first.i] - f.scores[second.i]);
@@ -948,6 +1018,7 @@ const decView = () => {
     first ? h('div', { class: 'dec-card' }, [strong && gain(strong) > 0 ? h('p', t('dec.strong', strong.name)) : null, h('p', t('dec.weak', weak.name))]) : null,
     d.memo ? h('div', { class: 'dec-card' }, [h('strong', t('dec.worst')), h('p', { class: 'dec-memo' }, d.memo)]) : null,
     decPlanView(d),
+    !s.dec.shared && s.dec.mine ? decReview() : null,
     first ? h('p', { class: 'dec-card' }, t('dec.tip')) : null];
 };
 
@@ -1114,7 +1185,7 @@ const decNext = () => {
 const decSave = run(async () => {
   if (s.saving) return;   // 두 번 눌러 중복 저장되는 것 방지
   const f = s.dec.form;
-  const body = { title: f.title, open: f.open, data: { options: f.options, factors: f.factors, memo: f.memo, risks: f.options.map((o, i) => (f.risks || [])[i] || ''), fail: f.fail || '', action: f.action || '', review: f.review || '' } };
+  const body = { title: f.title, open: f.open, data: { options: f.options, factors: f.factors, memo: f.memo, risks: f.options.map((o, i) => (f.risks || [])[i] || ''), fail: f.fail || '', action: f.action || '', review: f.review || '', chosen: f.chosen || '', expect: f.expect || '', signal: f.signal || '', checks: f.checks || [] } };
   s.saving = true;
   try {
     const id = f.id ? (await api('PUT', '/api/decisions/' + f.id, body), f.id) : (await api('POST', '/api/decisions', body)).decisionId;

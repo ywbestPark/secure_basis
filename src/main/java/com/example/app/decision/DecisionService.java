@@ -34,7 +34,13 @@ public class DecisionService {
     public List<DecisionRow> shared(int page) {
         return dao.selectListNoScope("share.decisionList", Map.of("offset", offset(page)));
     }
-    public DecisionRow sharedOne(long id) { return found(dao.selectOneNoScope("share.decisionOne", Map.of("id", id))); }
+    public DecisionRow sharedOne(long id) {
+        DecisionRow r = found(dao.selectOneNoScope("share.decisionOne", Map.of("id", id)));
+        var d = json.readValue(r.body, DecisionController.Data.class);
+        r.body = json.writeValueAsString(new DecisionController.Data(d.options(), d.factors(), d.memo(), d.risks(),
+                "", "", "", "", "", "", List.of()));
+        return r;
+    }
 
     private DecisionParam param(Long id, DecisionController.Write w) {
         var d = w.data();
@@ -46,7 +52,10 @@ public class DecisionService {
                 d.memo() == null ? "" : Masker.mask(d.memo()),
                 d.risks() == null ? List.of() : d.risks(),
                 d.fail() == null ? "" : Masker.mask(d.fail()), d.action() == null ? "" : Masker.mask(d.action()),
-                d.review() == null ? "" : d.review());   // 날짜는 마스킹 대상 아님
+                d.review() == null ? "" : d.review(),
+                mask(d.chosen()), mask(d.expect()), mask(d.signal()),
+                d.checks() == null ? List.of() : d.checks().stream().map(c -> new DecisionController.Check(c.date(), c.expected(),
+                        c.changed(), c.signaled(), c.verdict(), mask(c.note()), mask(c.top()))).toList());   // 날짜는 마스킹 대상 아님
         DecisionParam p = id(id);
         String title = Masker.mask(w.title());
         p.title = title.substring(0, Math.min(title.length(), 200));   // 마스킹 후 길이 초과 방지
@@ -54,6 +63,7 @@ public class DecisionService {
         p.publicYn = w.open() ? "Y" : "N";   // 값이 없으면 false = 비공개
         return p;
     }
+    private static String mask(String v) { return v == null ? "" : Masker.mask(v); }
     private static DecisionParam id(Long id) { DecisionParam p = new DecisionParam(); p.decisionId = id; return p; }
     private static int offset(int page) { return Math.min(Math.max(page, 0), 10000) * 20; }   // 과도한 값 차단
     private static DecisionRow found(DecisionRow r) { if (r == null) throw notFound(); return r; }
